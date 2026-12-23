@@ -263,7 +263,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if sid := s.currentSession(r); sid != "" {
 			_ = s.svc.DeleteSession(hashSession(sid))
 		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: -1})
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})(w, r)
 }

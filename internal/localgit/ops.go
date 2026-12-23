@@ -77,6 +77,9 @@ func Push(ctx context.Context, dir string) (string, error) {
 
 // PushSetUpstream pushes the current branch to origin and sets upstream.
 func PushSetUpstream(ctx context.Context, dir, branch string) (string, error) {
+	if !ValidBranchName(branch) {
+		return "", errors.New("invalid branch name")
+	}
 	return gitOutput(ctx, dir, fetchTimeout, "push", "-u", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 }
 
@@ -93,8 +96,10 @@ func StashPop(ctx context.Context, dir string) (string, error) {
 // CloneRepo clones url into dest. When askpass is set and token is non-empty,
 // git authenticates via GIT_ASKPASS so the token never appears in argv.
 func CloneRepo(ctx context.Context, url, dest, askpass, token string) error {
-	if _, err := os.Stat(dest); err == nil {
+	if _, err := os.Lstat(dest); err == nil {
 		return fmt.Errorf("destination already exists: %s", dest)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("cannot inspect destination: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
@@ -118,7 +123,7 @@ func CloneRepo(ctx context.Context, url, dest, askpass, token string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return errors.New(msg)
+		return errors.New(RedactURLCreds(msg))
 	}
 	return nil
 }

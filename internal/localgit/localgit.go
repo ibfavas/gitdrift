@@ -109,8 +109,13 @@ func Scan(dirs []string) []Repo {
 }
 
 func hasDotGit(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
+	fi, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err != nil {
+		return false
+	}
+	// Accept a normal .git directory or a worktree .git file; reject symlinks
+	// so scanning cannot be redirected to a git dir outside the tree.
+	return fi.Mode().IsDir() || fi.Mode().IsRegular()
 }
 
 func openRepo(dir string) (Repo, bool) {
@@ -175,7 +180,7 @@ func gitOutput(ctx context.Context, dir string, timeout time.Duration, args ...s
 		if msg == "" {
 			msg = err.Error()
 		}
-		return out.String(), errors.New(msg)
+		return out.String(), errors.New(RedactURLCreds(msg))
 	}
 	return out.String(), nil
 }

@@ -67,7 +67,7 @@ func gitOutputLimited(ctx context.Context, dir string, timeout time.Duration, ma
 		if msg == "" {
 			msg = werr.Error()
 		}
-		return string(data), false, errors.New(msg)
+		return string(data), false, errors.New(RedactURLCreds(msg))
 	}
 	return string(data), false, nil
 }
@@ -176,7 +176,10 @@ func RemoteBranchExists(ctx context.Context, dir, remote, branch string) bool {
 
 // PullRemote fast-forwards from an explicit remote/branch.
 func PullRemote(ctx context.Context, dir, remote, branch string) (string, error) {
-	return gitOutput(ctx, dir, fetchTimeout, "pull", "--ff-only", remote, branch)
+	if !ValidBranchName(branch) {
+		return "", errors.New("invalid branch name")
+	}
+	return gitOutput(ctx, dir, fetchTimeout, "pull", "--ff-only", "--", remote, branch)
 }
 
 // RunResult captures a shell command's output and exit status.
@@ -198,8 +201,10 @@ func RunShellResult(ctx context.Context, dir, command string) RunResult {
 	cmd := exec.CommandContext(cctx, sh, flag, command)
 	cmd.Dir = dir
 	cmd.Env = sanitizedEnv()
+	configureProcessGroup(cmd)
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
-	s := string(out)
+	s := RedactURLCreds(string(out))
 	if len(s) > 64*1024 {
 		s = s[len(s)-64*1024:]
 	}
@@ -222,14 +227,6 @@ func RunShellResult(ctx context.Context, dir, command string) RunResult {
 // sanitizedEnv returns the process environment without server-side secrets so
 // a saved rebuild command cannot dump tokens that gitdrift holds.
 func sanitizedEnv() []string {
-	blocked := map[string]bool{
-		"GITHUB_TOKEN":       true,
-		"GH_TOKEN":           true,
-		"GITDRIFT_GIT_TOKEN": true,
-		"GITDRIFT_SECRET":    true,
-		"GITHUB_CLIENT_ID":   true,
-		"GITDRIFT_ASKPASS":   true,
-	}
 	env := os.Environ()
 	out := make([]string, 0, len(env)+1)
 	for _, kv := range env {
@@ -237,10 +234,21 @@ func sanitizedEnv() []string {
 		if i := strings.IndexByte(kv, '='); i >= 0 {
 			key = kv[:i]
 		}
-		if blocked[key] {
+		if blockedEnvKey(key) {
 			continue
 		}
 		out = append(out, kv)
 	}
 	return append(out, "GIT_TERMINAL_PROMPT=0")
+}
+
+func blockedEnvKey(key string) bool {
+	if strings.HasPrefix(key, "GITHUB_") || strings.HasPrefix(key, "GH_") || strings.HasPrefix(key, "GITDRIFT_") {
+		return true
+	}
+	switch key {
+	case "GIT_ASKPASS", "SSH_ASKPASS":
+		return true
+	}
+	return false
 }

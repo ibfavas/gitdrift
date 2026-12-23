@@ -101,6 +101,13 @@ func serve() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	_ = os.Chmod(dir, 0o700)
+	// Remove askpass helpers left behind by a previous unclean exit.
+	if stale, gerr := filepath.Glob(filepath.Join(dir, ".askpass-*")); gerr == nil {
+		for _, f := range stale {
+			_ = os.Remove(f)
+		}
+	}
 	st, err := store.Open(filepath.Join(dir, "gitdrift.db"))
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)

@@ -26,6 +26,14 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
+	// Create the database file privately before SQLite opens it so WAL/SHM
+	// files inherit private permissions.
+	if f, ferr := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600); ferr == nil {
+		_ = f.Chmod(0o600)
+		_ = f.Close()
+	} else {
+		return nil, ferr
+	}
 	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -42,8 +50,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	// Tokens are encrypted, but keep the cache file private anyway.
+	// Tokens are encrypted, but keep the cache files private anyway.
 	_ = os.Chmod(path, 0o600)
+	_ = os.Chmod(path+"-wal", 0o600)
+	_ = os.Chmod(path+"-shm", 0o600)
 	return s, nil
 }
 

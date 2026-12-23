@@ -276,6 +276,9 @@ func (s *Service) Push(ctx context.Context, path string) (string, error) {
 	if st.Branch == "HEAD" || st.Branch == "" {
 		return "", errors.New("detached HEAD: check out a branch before pushing")
 	}
+	if !localgit.ValidBranchName(st.Branch) {
+		return "", errors.New("refusing to push: invalid branch name")
+	}
 	if st.Ahead == 0 {
 		return "", errors.New("nothing to push: branch is not ahead of upstream")
 	}
@@ -333,26 +336,58 @@ func (s *Service) Stash(ctx context.Context, path, action string) (string, error
 	return out, nil
 }
 
-// ensureAskpass writes a small credential helper that reads the token from
-// GITDRIFT_GIT_TOKEN so clone auth never passes the token on the command line.
-func (s *Service) ensureAskpass() (string, error) {
+// newAskpass creates a per-clone credential helper that reads the token from
+// GITDRIFT_GIT_TOKEN so the token never appears in argv. Callers must invoke
+// the returned cleanup function (normally via defer).
+func (s *Service) newAskpass() (string, func(), error) {
 	if s.dataDir == "" {
-		return "", nil
+		return "", func() {}, errors.New("data directory unavailable")
 	}
-	path := filepath.Join(s.dataDir, "askpass.sh")
+	if err := os.MkdirAll(s.dataDir, 0o700); err != nil {
+		return "", nil, err
+	}
+	_ = os.Chmod(s.dataDir, 0o700)
+	f, err := os.CreateTemp(s.dataDir, ".askpass-*")
+	if err != nil {
+		return "", nil, err
+	}
+	name := f.Name()
+	cleanup := func() { _ = os.Remove(name) }
 	const script = `#!/bin/sh
 case "$1" in
   Username*) printf '%s\n' x-access-token ;;
   Password*) printf '%s\n' "$GITDRIFT_GIT_TOKEN" ;;
 esac
 `
-	if err := os.MkdirAll(s.dataDir, 0o700); err != nil {
-		return "", err
+	if _, err := f.WriteString(script); err != nil {
+		_ = f.Close()
+		cleanup()
+		return "", nil, err
 	}
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-		return "", err
+	if err := f.Chmod(0o700); err != nil {
+		_ = f.Close()
+		cleanup()
+		return "", nil, err
 	}
-	return path, nil
+	if err := f.Close(); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return name, cleanup, nil
+}
+
+// validRepoPart accepts only plain GitHub owner/repository segments.
+func validRepoPart(part string) bool {
+	if part == "" || part == "." || part == ".." || len(part) > 100 {
+		return false
+	}
+	for _, r := range part {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // CloneGitHub clones a GITHUB ONLY cached repository into the first scan dir.
@@ -372,28 +407,37 @@ func (s *Service) CloneGitHub(ctx context.Context, id string) (string, error) {
 	if gh == nil {
 		return "", errors.New("repository not found in GitHub cache; run Sync GitHub first")
 	}
+	parts := strings.Split(gh.FullName, "/")
+	if len(parts) != 2 || !validRepoPart(parts[0]) || !validRepoPart(parts[1]) || gh.Name != parts[1] {
+		return "", errors.New("invalid repository name in GitHub cache; run Sync GitHub again")
+	}
+	owner, name := parts[0], parts[1]
 	dirs := s.ScanDirs()
 	if len(dirs) == 0 {
 		return "", errors.New("no scan directory configured")
 	}
-	if gh.Name == "" || strings.ContainsAny(gh.Name, "/\\") || gh.Name == "." || gh.Name == ".." {
-		return "", errors.New("invalid repository name")
-	}
-	dest := filepath.Join(dirs[0], gh.Name)
-	if _, statErr := os.Stat(dest); statErr == nil {
+	dest := filepath.Join(dirs[0], name)
+	if _, statErr := os.Lstat(dest); statErr == nil {
 		return "", fmt.Errorf("destination already exists: %s", dest)
-	}
-	askpass, aerr := s.ensureAskpass()
-	if aerr != nil {
-		askpass = ""
+	} else if !os.IsNotExist(statErr) {
+		return "", fmt.Errorf("cannot inspect destination: %w", statErr)
 	}
 	token, _ := s.Token(ctx)
-	url := "https://github.com/" + gh.FullName + ".git"
+	askpass := ""
+	if token != "" {
+		p, cleanup, aerr := s.newAskpass()
+		if aerr != nil {
+			return "", fmt.Errorf("askpass helper: %w", aerr)
+		}
+		askpass = p
+		defer cleanup()
+	}
+	url := "https://github.com/" + owner + "/" + name + ".git"
 	if cerr := localgit.CloneRepo(ctx, url, dest, askpass, token); cerr != nil {
-		s.logActivity("clone", gh.Name, "failed: "+firstLine(cerr.Error()), false)
+		s.logActivity("clone", name, "failed: "+firstLine(cerr.Error()), false)
 		return "", cerr
 	}
-	s.logActivity("clone", gh.Name, "cloned into "+dirs[0], true)
+	s.logActivity("clone", name, "cloned into "+dirs[0], true)
 	// Refresh metadata for the new clone; a concurrent scan failure is non-fatal.
 	if serr := s.ScanLocal(ctx); serr != nil {
 		log.Printf("gitdrift: scan after clone: %v", serr)

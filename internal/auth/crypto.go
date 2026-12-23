@@ -30,10 +30,17 @@ func LoadOrCreateSealer(dataDir string) (*Sealer, error) {
 		return NewSealer(key)
 	}
 	path := filepath.Join(dataDir, "secret.key")
-	if b, err := os.ReadFile(path); err == nil {
-		key, err := decodeKey(strings.TrimSpace(string(b)))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%s: refusing symlink key file", path)
+		}
+		b, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil, rerr
+		}
+		key, derr := decodeKey(strings.TrimSpace(string(b)))
+		if derr != nil {
+			return nil, fmt.Errorf("%s: %w", path, derr)
 		}
 		return NewSealer(key)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -46,7 +53,17 @@ func LoadOrCreateSealer(dataDir string) (*Sealer, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(key)), 0o600); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.WriteString(hex.EncodeToString(key)); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
 		return nil, err
 	}
 	return NewSealer(key)

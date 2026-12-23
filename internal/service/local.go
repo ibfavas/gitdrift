@@ -163,11 +163,11 @@ func (s *Service) Pull(ctx context.Context, path string) (string, error) {
 // pullTargetBranch picks the remote branch to pull when no upstream is set.
 func (s *Service) pullTargetBranch(ctx context.Context, row *store.LocalRepoRow, st localgit.State) (string, bool) {
 	candidates := []string{}
-	if gh, err := s.st.GitHubRepoByFullName(ctx, row.FullName); err == nil && gh != nil && gh.DefaultBranch != "" {
+	if gh, err := s.st.GitHubRepoByFullName(ctx, row.FullName); err == nil && gh != nil && localgit.ValidBranchName(gh.DefaultBranch) {
 		candidates = append(candidates, gh.DefaultBranch)
 	}
 	for _, b := range []string{st.Branch, "main", "master"} {
-		if b == "" || b == "HEAD" {
+		if b == "" || b == "HEAD" || !localgit.ValidBranchName(b) {
 			continue
 		}
 		found := false
@@ -303,7 +303,7 @@ func (s *Service) Repos(ctx context.Context) ([]RepoView, error) {
 			Name:             lr.Name,
 			Owner:            lr.Owner,
 			FullName:         lr.FullName,
-			RemoteURL:        lr.RemoteURL,
+			RemoteURL:        localgit.RedactURLCreds(lr.RemoteURL),
 			RemoteHost:       hostOf(lr.RemoteURL),
 			Cloned:           true,
 			Kind:             "tool",

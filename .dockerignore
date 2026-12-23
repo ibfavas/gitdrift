@@ -1,0 +1,6 @@
+.git
+web/node_modules
+*.db
+*.db-shm
+*.db-wal
+secret.key

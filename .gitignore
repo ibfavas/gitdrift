@@ -1,0 +1,6 @@
+web/node_modules
+/gitdrift
+*.db
+*.db-shm
+*.db-wal
+secret.key

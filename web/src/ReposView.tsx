@@ -31,7 +31,7 @@ export default function ReposView({
   onNotify,
 }: {
   repos: RepoView[]
-  onOpenDrawer: (repo: RepoView, tab: 'incoming' | 'diff' | 'rebuild', autoRun?: boolean) => void
+  onOpenDrawer: (repo: RepoView, tab: 'incoming' | 'diff' | 'rebuild') => void
   onPull: (repo: RepoView) => Promise<PullOutcome>
   onPush: (repo: RepoView) => Promise<PullOutcome>
   onClone: (repo: RepoView) => Promise<PullOutcome>
@@ -187,7 +187,7 @@ function RepoRow({
   onNotify,
 }: {
   repo: RepoView
-  onOpenDrawer: (repo: RepoView, tab: 'incoming' | 'diff' | 'rebuild', autoRun?: boolean) => void
+  onOpenDrawer: (repo: RepoView, tab: 'incoming' | 'diff' | 'rebuild') => void
   onPull: (repo: RepoView) => Promise<PullOutcome>
   onPush: (repo: RepoView) => Promise<PullOutcome>
   onClone: (repo: RepoView) => Promise<PullOutcome>
@@ -207,6 +207,7 @@ function RepoRow({
     const res = await fn()
     setBusy(false)
     if (!res.ok) {
+      if (res.cancelled) return
       if (res.dirtyFiles.length > 0) {
         onNotify(
           'error',
@@ -359,7 +360,7 @@ function RepoRow({
             </IconButton>
             <IconButton
               title={r.rebuild_command ? 'Open rebuild logs' : 'Set a rebuild command'}
-              onClick={() => onOpenDrawer(r, 'rebuild', !!r.rebuild_command)}
+              onClick={() => onOpenDrawer(r, 'rebuild')}
             >
               <IconRebuild />
             </IconButton>

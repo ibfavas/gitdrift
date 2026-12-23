@@ -4,6 +4,8 @@ import type {
   IncomingInfo,
   PullAllSummary,
   PullErrorResponse,
+  PushPreview,
+  StashPreview,
   RepoDetail,
   RepoDiff,
   StatePayload,
@@ -61,12 +63,16 @@ export const api = {
   diff: (id: string) => request<RepoDiff>('GET', idPath(id, 'diff')),
   incoming: (id: string) => request<IncomingInfo>('GET', idPath(id, 'incoming')),
   branches: (id: string) => request<BranchesInfo>('GET', idPath(id, 'branches')),
+  pushPreview: (id: string) => request<PushPreview>('GET', idPath(id, 'push-preview')),
+  stashPreview: (id: string, action: 'push' | 'pop') =>
+    request<StashPreview>('GET', `${idPath(id, 'stash-preview')}?action=${action}`),
   fetchOne: (id: string) => request<{ ok: boolean }>('POST', idPath(id, 'fetch')),
   pull: (id: string) => request<{ ok: boolean; output: string }>('POST', idPath(id, 'pull')),
   rebuildRun: (id: string) => request<{ ok: boolean; output: string; exit_code: number }>('POST', idPath(id, 'rebuild')),
   rebuildSave: (path: string, command: string) => request<{ ok: boolean }>('PUT', '/api/repo/rebuild', { path, command }),
   push: (id: string) => request<{ ok: boolean; output: string }>('POST', idPath(id, 'push')),
-  stash: (id: string, action: 'push' | 'pop') => request<{ ok: boolean; output: string }>('POST', idPath(id, 'stash'), { action }),
+  stash: (id: string, action: 'push' | 'pop', message?: string) =>
+    request<{ ok: boolean; output: string }>('POST', idPath(id, 'stash'), { action, message: message ?? '' }),
   clone: (id: string) => request<{ ok: boolean; path: string }>('POST', idPath(id, 'clone')),
   pin: (id: string, pinned: boolean) => request<{ ok: boolean }>('POST', idPath(id, 'pin'), { pinned }),
 

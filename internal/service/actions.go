@@ -300,7 +300,7 @@ func (s *Service) Push(ctx context.Context, path string) (string, error) {
 }
 
 // Stash stashes or pops local changes for a repo path.
-func (s *Service) Stash(ctx context.Context, path, action string) (string, error) {
+func (s *Service) Stash(ctx context.Context, path, action, message string) (string, error) {
 	row, err := s.st.LocalRepoByPath(ctx, path)
 	if err != nil {
 		return "", err
@@ -317,7 +317,7 @@ func (s *Service) Stash(ctx context.Context, path, action string) (string, error
 		if st.Dirty == 0 {
 			return "", errors.New("working tree is clean: nothing to stash")
 		}
-		out, err = localgit.StashPush(ctx, path)
+		out, err = localgit.StashPush(ctx, path, message)
 		action = "push"
 	default:
 		return "", errors.New("unknown stash action")
@@ -334,6 +334,67 @@ func (s *Service) Stash(ctx context.Context, path, action string) (string, error
 		s.logActivity("stash", row.Name, "stashed local changes", true)
 	}
 	return out, nil
+}
+
+// PushPreviewInfo is the confirmation preview for a push.
+type PushPreviewInfo struct {
+	Target     string   `json:"target"`
+	Upstream   string   `json:"upstream"`
+	Branch     string   `json:"branch"`
+	Ahead      int      `json:"ahead"`
+	Commits    []string `json:"commits"`
+	NewBranch  bool     `json:"new_branch"`
+	Visibility string   `json:"visibility"`
+}
+
+// PushPreview returns what a non-force push would publish.
+func (s *Service) PushPreview(ctx context.Context, path string) (*PushPreviewInfo, error) {
+	v, err := s.viewByPath(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if v.Ownership != "yours" && v.Ownership != "fork" {
+		return nil, errors.New("push is only available for your repos and forks")
+	}
+	p, err := localgit.PushPreview(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	vis := v.Visibility
+	if vis == "" || vis == "local" {
+		vis = "unknown"
+	}
+	return &PushPreviewInfo{
+		Target: p.Target, Upstream: p.Upstream, Branch: p.Branch,
+		Ahead: p.Ahead, Commits: p.Commits, NewBranch: p.NewBranch, Visibility: vis,
+	}, nil
+}
+
+// StashPreviewInfo is the confirmation preview for stash and pop.
+type StashPreviewInfo struct {
+	Action     string                `json:"action"`
+	Files      []localgit.StatusFile `json:"files"`
+	Top        *localgit.StashEntry  `json:"top,omitempty"`
+	StashCount int                   `json:"stash_count"`
+}
+
+// StashPreview returns the files to stash or the top stash entry to pop.
+func (s *Service) StashPreview(ctx context.Context, path, action string) (*StashPreviewInfo, error) {
+	row, err := s.st.LocalRepoByPath(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, errors.New("repository not found")
+	}
+	if action == "" {
+		action = "push"
+	}
+	if action != "push" && action != "pop" {
+		return nil, errors.New("unknown stash action")
+	}
+	snap := localgit.StashSnapshot(ctx, path)
+	return &StashPreviewInfo{Action: action, Files: snap.Files, Top: snap.Top, StashCount: snap.Count}, nil
 }
 
 // newAskpass creates a per-clone credential helper that reads the token from

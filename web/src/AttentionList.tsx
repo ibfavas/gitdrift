@@ -17,7 +17,7 @@ import {
 import { IconDiff, IconExternal, IconLogs, IconPull, IconPush, IconRebuild, IconRepo, IconStash } from './icons'
 import { Button, Pill, Spinner } from './ui'
 
-export type PullOutcome = { ok: true } | { ok: false; message: string; dirtyFiles: string[] }
+export type PullOutcome = { ok: true } | { ok: false; message: string; dirtyFiles: string[]; cancelled?: boolean }
 
 function priority(r: RepoView): number {
   if (!r.cloned) return 6
@@ -64,7 +64,7 @@ export function AttentionList({
 }: {
   repos: RepoView[]
   limit?: number
-  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild', autoRun?: boolean) => void
+  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild') => void
   onPull: (repo: RepoView) => Promise<PullOutcome>
   onPush: (repo: RepoView) => Promise<PullOutcome>
   onStash: (repo: RepoView, action: 'push' | 'pop') => Promise<PullOutcome>
@@ -106,7 +106,7 @@ function AttentionRowInner({
   onClone,
 }: {
   repo: RepoView
-  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild', autoRun?: boolean) => void
+  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild') => void
   onPull: (repo: RepoView) => Promise<PullOutcome>
   onPush: (repo: RepoView) => Promise<PullOutcome>
   onStash: (repo: RepoView, action: 'push' | 'pop') => Promise<PullOutcome>
@@ -127,7 +127,9 @@ function AttentionRowInner({
     setBusy(label)
     setError(null)
     const res = await fn()
-    if (!res.ok) setError({ message: res.message, files: res.dirtyFiles })
+    if (!res.ok) {
+      if (!res.cancelled) setError({ message: res.message, files: res.dirtyFiles })
+    }
     setBusy('')
   }
 
@@ -243,8 +245,8 @@ function AttentionRowInner({
           {r.cloned && (
             <Button
               size="sm"
-              onClick={() => onOpenDrawer(r, 'rebuild', true)}
-              title={r.rebuild_command ? 'Run saved rebuild command' : 'Set and run a rebuild command'}
+              onClick={() => onOpenDrawer(r, 'rebuild')}
+              title={r.rebuild_command ? 'Open rebuild logs' : 'Set a rebuild command'}
             >
               <IconRebuild /> Rebuild
             </Button>

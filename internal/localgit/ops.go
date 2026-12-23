@@ -83,9 +83,30 @@ func PushSetUpstream(ctx context.Context, dir, branch string) (string, error) {
 	return gitOutput(ctx, dir, fetchTimeout, "push", "-u", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 }
 
-// StashPush stashes tracked and untracked changes.
-func StashPush(ctx context.Context, dir string) (string, error) {
-	return gitOutput(ctx, dir, statusTimeout, "stash", "push", "--include-untracked", "-m", "gitdrift stash")
+// SanitizeStashMessage trims and validates an optional stash message.
+func SanitizeStashMessage(message string) (string, error) {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return "gitdrift stash", nil
+	}
+	if len(message) > 200 {
+		return "", errors.New("stash message is too long (max 200 characters)")
+	}
+	for _, r := range message {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("stash message must be a single line of printable text")
+		}
+	}
+	return message, nil
+}
+
+// StashPush stashes tracked and untracked changes with an optional message.
+func StashPush(ctx context.Context, dir, message string) (string, error) {
+	msg, err := SanitizeStashMessage(message)
+	if err != nil {
+		return "", err
+	}
+	return gitOutput(ctx, dir, statusTimeout, "stash", "push", "--include-untracked", "-m", msg)
 }
 
 // StashPop restores the most recent stash.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -251,4 +252,112 @@ func blockedEnvKey(key string) bool {
 		return true
 	}
 	return false
+}
+
+// StashEntry describes one stash entry from `git stash list`.
+type StashEntry struct {
+	Ref     string `json:"ref"`
+	Message string `json:"message"`
+}
+
+// StashInfo is the read-only preview payload for stash and pop.
+type StashInfo struct {
+	Files []StatusFile
+	Top   *StashEntry
+	Count int
+}
+
+// ParseStashLine parses a `git stash list` line ("stash@{0}: On main: msg").
+func ParseStashLine(line string) StashEntry {
+	line = strings.TrimSpace(line)
+	ref, msg, ok := strings.Cut(line, ":")
+	if !ok {
+		return StashEntry{Ref: line}
+	}
+	return StashEntry{Ref: strings.TrimSpace(ref), Message: strings.TrimSpace(msg)}
+}
+
+// StashSnapshot collects working tree files and stash list entries.
+func StashSnapshot(ctx context.Context, dir string) StashInfo {
+	snap := StashInfo{Files: []StatusFile{}}
+	if files, err := ChangedFiles(ctx, dir); err == nil && files != nil {
+		snap.Files = files
+	}
+	if out, err := gitOutput(ctx, dir, statusTimeout, "stash", "list"); err == nil {
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			if strings.TrimSpace(l) == "" {
+				continue
+			}
+			if snap.Top == nil {
+				e := ParseStashLine(l)
+				snap.Top = &e
+			}
+			snap.Count++
+		}
+	}
+	return snap
+}
+
+// PushPreviewInfo describes the pending push (read-only).
+type PushPreviewInfo struct {
+	Branch    string   `json:"branch"`
+	Target    string   `json:"target"`
+	Upstream  string   `json:"upstream"`
+	Ahead     int      `json:"ahead"`
+	Commits   []string `json:"commits"`
+	NewBranch bool     `json:"new_branch"`
+}
+
+func splitLogLines(out string) []string {
+	lines := []string{}
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// PushPreview inspects what a non-force push would publish without changing refs.
+func PushPreview(ctx context.Context, dir string) (PushPreviewInfo, error) {
+	st := Inspect(ctx, dir)
+	if st.Branch == "HEAD" || st.Branch == "" {
+		return PushPreviewInfo{}, errors.New("detached HEAD: check out a branch before pushing")
+	}
+	if !ValidBranchName(st.Branch) {
+		return PushPreviewInfo{}, errors.New("refusing to push: invalid branch name")
+	}
+	p := PushPreviewInfo{Branch: st.Branch, Commits: []string{}}
+	if st.HasUpstream {
+		br := Branches(ctx, dir)
+		p.Upstream = br.Upstream
+		p.Target = br.Upstream
+		if p.Target == "" {
+			p.Target = "origin/" + st.Branch
+		}
+		p.Ahead = st.Ahead
+		if out, err := gitOutput(ctx, dir, statusTimeout, "log", "--oneline", "--no-decorate", "-n", "20", "@{u}..HEAD"); err == nil {
+			p.Commits = splitLogLines(out)
+		}
+		return p, nil
+	}
+	p.Target = "origin/" + st.Branch
+	if RemoteBranchExists(ctx, dir, "origin", st.Branch) {
+		ref := "refs/remotes/origin/" + st.Branch
+		if out, err := gitOutput(ctx, dir, statusTimeout, "rev-list", "--count", ref+"..HEAD"); err == nil {
+			p.Ahead, _ = strconv.Atoi(strings.TrimSpace(out))
+		}
+		if out, err := gitOutput(ctx, dir, statusTimeout, "log", "--oneline", "--no-decorate", "-n", "20", ref+"..HEAD"); err == nil {
+			p.Commits = splitLogLines(out)
+		}
+		return p, nil
+	}
+	p.NewBranch = true
+	if out, err := gitOutput(ctx, dir, statusTimeout, "rev-list", "--count", "HEAD"); err == nil {
+		p.Ahead, _ = strconv.Atoi(strings.TrimSpace(out))
+	}
+	if out, err := gitOutput(ctx, dir, statusTimeout, "log", "--oneline", "--no-decorate", "-n", "20", "HEAD"); err == nil {
+		p.Commits = splitLogLines(out)
+	}
+	return p, nil
 }

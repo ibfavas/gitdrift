@@ -132,6 +132,28 @@ export type BranchesInfo = {
   stash_count: number
 }
 
+export type PushPreview = {
+  target: string
+  upstream: string
+  branch: string
+  ahead: number
+  commits: string[]
+  new_branch: boolean
+  visibility: string
+}
+
+export type StashEntry = {
+  ref: string
+  message: string
+}
+
+export type StashPreview = {
+  action: 'push' | 'pop'
+  files: StatusFile[]
+  top?: StashEntry
+  stash_count: number
+}
+
 export type PullAllSummary = {
   pulled: string[]
   up_to_date: string[]

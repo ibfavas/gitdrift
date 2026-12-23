@@ -19,6 +19,7 @@ export function Button({
   className,
   ariaLabel,
   size = 'md',
+  autoFocus,
 }: {
   children: ReactNode
   onClick?: () => void
@@ -29,6 +30,7 @@ export function Button({
   className?: string
   ariaLabel?: string
   size?: 'sm' | 'md'
+  autoFocus?: boolean
 }) {
   const base =
     'inline-flex items-center justify-center gap-1.5 rounded-[6px] border font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 select-none whitespace-nowrap'
@@ -49,6 +51,7 @@ export function Button({
       title={title}
       aria-label={ariaLabel}
       disabled={disabled}
+      autoFocus={autoFocus}
       onClick={onClick}
       className={cx(base, sizes[size], styles[variant], className)}
     >
@@ -184,10 +187,14 @@ export function Modal({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        // Close only the top-most dialog, not an underlying drawer.
+        e.stopImmediatePropagation()
+        onClose()
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
   return (
     <div

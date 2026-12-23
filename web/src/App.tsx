@@ -31,8 +31,10 @@ import ReposView from './ReposView'
 import RepoDrawer from './RepoDrawer'
 import SettingsView from './SettingsView'
 import AuthModal from './AuthModal'
+import ActionConfirm, { type ConfirmActionKind } from './ActionConfirm'
 
-type DrawerState = { repoId: string; tab: DrawerTab; autoRun?: boolean } | null
+type DrawerState = { repoId: string; tab: DrawerTab } | null
+type PendingAction = { kind: ConfirmActionKind; repo: RepoView; resolve: (r: PullOutcome) => void }
 
 const THEME_KEY = 'gitdrift-theme'
 const UPDATE_CMD = 'curl -fsSL https://raw.githubusercontent.com/ibfavas/gitdrift/main/install.sh | bash'
@@ -48,6 +50,8 @@ export default function App() {
   const [repoTab, setRepoTab] = useState<RepoTab>('all')
   const [drawer, setDrawer] = useState<DrawerState>(null)
   const [showAuth, setShowAuth] = useState(false)
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  const [actionBusy, setActionBusy] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -190,9 +194,47 @@ export default function App() {
   )
 
   const pullRepo = useCallback((repo: RepoView) => outcome(() => api.pull(repo.id)), [outcome])
-  const pushRepo = useCallback((repo: RepoView) => outcome(() => api.push(repo.id)), [outcome])
-  const stashRepo = useCallback((repo: RepoView, action: 'push' | 'pop') => outcome(() => api.stash(repo.id, action)), [outcome])
   const cloneRepo = useCallback((repo: RepoView) => outcome(() => api.clone(repo.id)), [outcome])
+  const requestConfirm = useCallback(
+    (kind: ConfirmActionKind, repo: RepoView) =>
+      new Promise<PullOutcome>((resolve) => {
+        setPendingAction({ kind, repo, resolve })
+      }),
+    [],
+  )
+  const pushRepo = useCallback((repo: RepoView) => requestConfirm('push', repo), [requestConfirm])
+  const stashRepo = useCallback(
+    (repo: RepoView, action: 'push' | 'pop') => requestConfirm(action === 'pop' ? 'pop' : 'stash', repo),
+    [requestConfirm],
+  )
+
+  const cancelPending = useCallback(() => {
+    const pending = pendingAction
+    if (!pending) return
+    pending.resolve({ ok: false, cancelled: true, message: '', dirtyFiles: [] })
+    setPendingAction(null)
+  }, [pendingAction])
+
+  const confirmPending = useCallback(
+    async (stashMessage: string) => {
+      const pending = pendingAction
+      if (!pending || actionBusy) return
+      setActionBusy(true)
+      try {
+        const res =
+          pending.kind === 'push'
+            ? await outcome(() => api.push(pending.repo.id))
+            : await outcome(() =>
+                api.stash(pending.repo.id, pending.kind === 'pop' ? 'pop' : 'push', stashMessage),
+              )
+        pending.resolve(res)
+        setPendingAction(null)
+      } finally {
+        setActionBusy(false)
+      }
+    },
+    [pendingAction, actionBusy, outcome],
+  )
 
   const pinRepo = useCallback(
     async (repo: RepoView) => {
@@ -206,8 +248,8 @@ export default function App() {
     [load, notify],
   )
 
-  const openDrawer = useCallback((repo: RepoView, tab: DrawerTab, autoRun?: boolean) => {
-    setDrawer({ repoId: repo.id, tab, autoRun: !!autoRun })
+  const openDrawer = useCallback((repo: RepoView, tab: DrawerTab) => {
+    setDrawer({ repoId: repo.id, tab })
     setSidebarOpen(false)
   }, [])
 
@@ -642,13 +684,21 @@ export default function App() {
         <RepoDrawer
           repo={drawerRepo}
           initialTab={drawer.tab}
-          autoRunRebuild={drawer.autoRun}
           onClose={() => setDrawer(null)}
           onChanged={load}
           onPull={pullRepo}
           onPush={pushRepo}
           onStash={stashRepo}
           onPin={pinRepo}
+        />
+      )}
+      {pendingAction && (
+        <ActionConfirm
+          kind={pendingAction.kind}
+          repo={pendingAction.repo}
+          busy={actionBusy}
+          onCancel={cancelPending}
+          onConfirm={confirmPending}
         />
       )}
       {drawer && !drawerRepo && (

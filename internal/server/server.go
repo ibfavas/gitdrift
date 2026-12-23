@@ -73,6 +73,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/repos/{id}/diff", s.guard(s.handleRepoDiff))
 	s.mux.HandleFunc("GET /api/repos/{id}/incoming", s.guard(s.handleRepoIncoming))
 	s.mux.HandleFunc("GET /api/repos/{id}/branches", s.guard(s.handleRepoBranches))
+	s.mux.HandleFunc("GET /api/repos/{id}/push-preview", s.guard(s.handleRepoPushPreview))
+	s.mux.HandleFunc("GET /api/repos/{id}/stash-preview", s.guard(s.handleRepoStashPreview))
 	s.mux.HandleFunc("POST /api/repos/{id}/fetch", s.guard(s.handleRepoFetch))
 	s.mux.HandleFunc("POST /api/repos/{id}/pull", s.guard(s.handleRepoPull))
 	s.mux.HandleFunc("POST /api/repos/{id}/rebuild", s.guard(s.handleRepoRebuildRun))
@@ -535,6 +537,32 @@ func (s *Server) handleRepoBranches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+func (s *Server) handleRepoPushPreview(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	info, err := s.svc.PushPreview(r.Context(), path)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleRepoStashPreview(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	info, err := s.svc.StashPreview(r.Context(), path, r.URL.Query().Get("action"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
 func (s *Server) handleRepoFetch(w http.ResponseWriter, r *http.Request) {
 	path, ok := s.repoPath(w, r)
 	if !ok {
@@ -614,12 +642,13 @@ func (s *Server) handleRepoStash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
+		Action  string `json:"action"`
+		Message string `json:"message"`
 	}
 	_ = decodeJSON(r, &req)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := s.svc.Stash(ctx, path, req.Action)
+	out, err := s.svc.Stash(ctx, path, req.Action, req.Message)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "output": out})
 		return

@@ -27,7 +27,7 @@ export default function DashboardView({
 }: {
   repos: RepoView[]
   activity: Activity[]
-  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild', autoRun?: boolean) => void
+  onOpenDrawer: (repo: RepoView, tab: 'diff' | 'rebuild') => void
   onPull: (repo: RepoView) => Promise<PullOutcome>
   onPush: (repo: RepoView) => Promise<PullOutcome>
   onStash: (repo: RepoView, action: 'push' | 'pop') => Promise<PullOutcome>

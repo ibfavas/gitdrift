@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, ApiError } from './api'
 import type { BranchesInfo, DrawerTab, IncomingInfo, RepoDiff, RepoView, StatusFile } from './types'
 import type { PullOutcome } from './AttentionList'
@@ -18,6 +18,7 @@ import {
   upstreamLabel,
 } from './lib'
 import { Button, Pill, Spinner, cx } from './ui'
+import { ConfirmDialog } from './ActionConfirm'
 import {
   IconBranch,
   IconCheck,
@@ -37,7 +38,6 @@ import {
 export default function RepoDrawer({
   repo,
   initialTab,
-  autoRunRebuild,
   onClose,
   onChanged,
   onPull,
@@ -47,7 +47,6 @@ export default function RepoDrawer({
 }: {
   repo: RepoView
   initialTab: DrawerTab
-  autoRunRebuild?: boolean
   onClose: () => void
   onChanged: () => void | Promise<void>
   onPull: (repo: RepoView) => Promise<PullOutcome>
@@ -76,7 +75,7 @@ export default function RepoDrawer({
   const [runOutput, setRunOutput] = useState('')
   const [runExit, setRunExit] = useState<number | null>(null)
   const [runError, setRunError] = useState('')
-  const autoRan = useRef(false)
+  const [confirmRebuild, setConfirmRebuild] = useState(false)
 
   useEffect(() => {
     setCommand(repo.rebuild_command || '')
@@ -89,11 +88,11 @@ export default function RepoDrawer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !confirmRebuild) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, confirmRebuild])
 
   const loadBranches = useCallback(async () => {
     try {
@@ -165,14 +164,6 @@ export default function RepoDrawer({
     }
   }, [repo.id, onChanged])
 
-  useEffect(() => {
-    if (tab !== 'rebuild') return
-    if (!autoRunRebuild || autoRan.current) return
-    if (!repo.rebuild_command) return
-    autoRan.current = true
-    void runRebuild()
-  }, [tab, autoRunRebuild, repo.rebuild_command, runRebuild])
-
   const act = async (label: string, fn: () => Promise<PullOutcome>, okNote: string) => {
     setBusy(label)
     setActionError('')
@@ -180,8 +171,10 @@ export default function RepoDrawer({
     if (label === 'pull') setPullError(null)
     const res = await fn()
     if (!res.ok) {
-      if (label === 'pull') setPullError({ message: res.message, files: res.dirtyFiles })
-      else setActionError(res.message)
+      if (!res.cancelled) {
+        if (label === 'pull') setPullError({ message: res.message, files: res.dirtyFiles })
+        else setActionError(res.message)
+      }
     } else {
       setNote(okNote)
       await reloadAll()
@@ -241,7 +234,8 @@ export default function RepoDrawer({
   const ciUrl = safeUrl(repo.ci_url)
 
   return (
-    <div className="gd-fade fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={onClose}>
+    <>
+      <div className="gd-fade fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
@@ -456,13 +450,7 @@ export default function RepoDrawer({
             <IconDiff width={12} height={12} /> Working tree
             {repo.dirty > 0 && <Pill tone="warn">{repo.dirty}</Pill>}
           </TabButton>
-          <TabButton
-            active={tab === 'rebuild'}
-            onClick={() => {
-              setTab('rebuild')
-              if (!runOutput && !running && repo.rebuild_command) void runRebuild()
-            }}
-          >
+          <TabButton active={tab === 'rebuild'} onClick={() => setTab('rebuild')}>
             <IconLogs width={12} height={12} /> Rebuild logs
           </TabButton>
         </div>
@@ -507,12 +495,42 @@ export default function RepoDrawer({
                 setCmdDirty(true)
               }}
               onSave={() => void saveCommand()}
-              onRun={() => void runRebuild()}
+              onRun={() => setConfirmRebuild(true)}
             />
           )}
         </div>
       </aside>
     </div>
+    {confirmRebuild && (
+        <ConfirmDialog
+          title="Run rebuild"
+          confirmLabel="Run Rebuild"
+          busy={running}
+          confirmDisabled={!repo.rebuild_command}
+          onCancel={() => setConfirmRebuild(false)}
+          onConfirm={async () => {
+            await runRebuild()
+            setConfirmRebuild(false)
+          }}
+          note="Executes via sh -c in the repository directory with a 5-minute timeout. Secret env vars (GITHUB_*, GH_*, GITDRIFT_*, GIT_ASKPASS, SSH_ASKPASS) are stripped."
+        >
+          <dl className="space-y-1.5 rounded-[8px] border border-line bg-raised px-3 py-2.5">
+            <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3">
+              <dt className="pt-0.5 text-[11.5px] font-medium text-muted">Command</dt>
+              <dd className="min-w-0">
+                <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[5px] border border-line bg-panel px-2 py-1.5 font-mono text-[11.5px] text-ink">
+                  {repo.rebuild_command || '(no saved command)'}
+                </pre>
+              </dd>
+            </div>
+            <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3">
+              <dt className="pt-0.5 text-[11.5px] font-medium text-muted">Working dir</dt>
+              <dd className="min-w-0 break-all font-mono text-[11.5px] text-ink">{repo.path}</dd>
+            </div>
+          </dl>
+        </ConfirmDialog>
+    )}
+  </>
   )
 }
 

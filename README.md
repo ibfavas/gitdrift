@@ -1,3 +1,3 @@
-# gitdript
+# gitdrift
 
 A new project.

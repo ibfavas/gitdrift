@@ -15,6 +15,10 @@
 
 Cli, service, systemd unit, and repository names remain lowercase `gitdrift`. The product name is `GitDrift`.
 
+![GitDrift dashboard showing tracked repos, needs attention, repo health, and recent activity](docs/images/dashboard.png)
+
+The dashboard puts tracked repos, drift that needs attention, repo health, and recent activity on one screen.
+
 ## Install
 
 Recommended, no sudo required:
@@ -72,6 +76,10 @@ curl -fsSL https://raw.githubusercontent.com/ibfavas/gitdrift/main/uninstall.sh 
   - `CLONE`: third-party repository cloned locally.
 - Drift badges: `Synced`, `↓ N behind origin/<branch>`, `↑ N ahead`, `↕ Diverged`, `Dirty (N files)`, `No upstream`, `Fetch failed`. Comparison uses `git rev-list --left-right --count HEAD...@{u}` and `git status --porcelain`. Local tag comes from `git describe --tags --abbrev=0`; a newer GitHub release marks the repo as update available.
 
+![All repositories list with presence, ownership, and drift badges, CI status, and releases](docs/images/all-repos.png)
+
+The All view lists local and GitHub-only repositories together, with their badges, CI status, and releases. GitHub-only entries get a Clone button.
+
 ### Git and repository actions
 
 - **Working-tree diff**: `git status --porcelain` file list plus unified diff against `HEAD` (staged and unstaged), capped at 256 KiB; untracked files are listed without a patch. The UI renders colored `+`, `-`, and hunk lines with per-file switching.
@@ -86,6 +94,10 @@ curl -fsSL https://raw.githubusercontent.com/ibfavas/gitdrift/main/uninstall.sh 
 - **Pin**: pin local clones so they sort to the top of the repo list and attention feed. Pinned paths are stored in SQLite.
 - **Detail drawer**: current branch or detached HEAD commit, local branch list, stash count, upstream, release and CI links, branch/status metadata, copy path, pin, open on GitHub, and tabs for Incoming, Working tree, and Rebuild logs.
 - **Activity log**: scan, sync, fetch, pull, push, stash, clone, and rebuild outcomes are stored in SQLite (newest 200 kept) and shown on the Dashboard and Activity views.
+
+![Repository detail panel showing incoming commits and diff stat before pulling](docs/images/repo-detail.png)
+
+Opening a repository shows the incoming commits and diff stat first, so you can see what a pull would bring in before you run it.
 
 ### Web UI
 

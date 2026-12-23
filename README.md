@@ -15,11 +15,7 @@
 
 Cli, service, systemd unit, and repository names remain lowercase `gitdrift`. The product name is `GitDrift`.
 
-
-
 https://github.com/user-attachments/assets/c00bb135-29fb-4684-8f9e-353620681f93
-
-
 
 The dashboard puts tracked repos, drift that needs attention, repo health, and recent activity on one screen.
 

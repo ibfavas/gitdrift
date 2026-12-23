@@ -98,7 +98,7 @@ cd web && npm install && npm run build && cd ..
 go build -ldflags "-X gitdrift/internal/auth.DefaultClientID=<id>" -o gitdrift ./cmd/gitdrift
 ```
 
-Official releases bake in the public GitHub OAuth Client ID via the GitHub Actions secret `GITHUB_CLIENT_ID`, so end users do not need to register an OAuth app. No OAuth callback URL is used for Device Flow. Requested scopes are `repo` and `read:user`.
+Official releases bake in the public GitHub OAuth Client ID via the GitHub Actions secret `GITDRIFT_CLIENT_ID`, so end users do not need to register an OAuth app. No OAuth callback URL is used for Device Flow. Requested scopes are `repo` and `read:user`.
 
 ### Running Tests
 

@@ -23,6 +23,7 @@ const (
 	DefaultAddr     = "127.0.0.1:7464"
 	settingScanDirs = "scan_dirs"
 	settingLogin    = "github_login"
+	settingPoll     = "poll_interval"
 	settingAvatar   = "github_avatar"
 	metaLastScan    = "last_scan_at"
 	metaLastSync    = "last_sync_at"
@@ -369,4 +370,25 @@ func (s *Service) JobStatus() JobStatus {
 func parseInt64(s string) int64 {
 	n, _ := strconv.ParseInt(s, 10, 64)
 	return n
+}
+
+// PollInterval returns the UI refresh interval in seconds (5..3600, default 15).
+func (s *Service) PollInterval() int {
+	raw, _ := s.st.GetSetting(settingPoll)
+	if raw == "" {
+		return 15
+	}
+	n := int(parseInt64(raw))
+	if n < 5 || n > 3600 {
+		return 15
+	}
+	return n
+}
+
+// SetPollInterval validates and stores the UI refresh interval in seconds.
+func (s *Service) SetPollInterval(seconds int) error {
+	if seconds < 5 || seconds > 3600 {
+		return errors.New("poll interval must be between 5 and 3600 seconds")
+	}
+	return s.st.SetSetting(settingPoll, strconv.Itoa(seconds))
 }

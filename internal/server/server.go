@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gitdrift/internal/service"
+	"gitdrift/internal/store"
 )
 
 const (
@@ -52,6 +53,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/repo/pull", s.handlePull)
 	s.mux.HandleFunc("POST /api/repo/rebuild", s.handleRebuildRun)
 	s.mux.HandleFunc("PUT /api/repo/rebuild", s.handleRebuildSave)
+	s.mux.HandleFunc("GET /api/repos/{id}/diff", s.guard(s.handleRepoDiff))
+	s.mux.HandleFunc("GET /api/repos/{id}/incoming", s.guard(s.handleRepoIncoming))
+	s.mux.HandleFunc("GET /api/repos/{id}/branches", s.guard(s.handleRepoBranches))
+	s.mux.HandleFunc("POST /api/repos/{id}/fetch", s.guard(s.handleRepoFetch))
+	s.mux.HandleFunc("POST /api/repos/{id}/pull", s.guard(s.handleRepoPull))
+	s.mux.HandleFunc("POST /api/repos/{id}/rebuild", s.guard(s.handleRepoRebuildRun))
+	s.mux.HandleFunc("POST /api/repos/{id}/push", s.guard(s.handleRepoPush))
+	s.mux.HandleFunc("POST /api/repos/{id}/stash", s.guard(s.handleRepoStash))
+	s.mux.HandleFunc("POST /api/repos/{id}/clone", s.guard(s.handleRepoClone))
+	s.mux.HandleFunc("POST /api/repos/{id}/pin", s.guard(s.handleRepoPin))
+	s.mux.HandleFunc("POST /api/pull-clean", s.guard(s.handlePullAll))
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	s.mux.HandleFunc("/", s.handleStatic)
@@ -106,10 +118,12 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 
 // StatePayload is the primary UI payload.
 type StatePayload struct {
-	Auth     service.AuthStatus `json:"auth"`
-	Jobs     service.JobStatus  `json:"jobs"`
-	ScanDirs []string           `json:"scan_dirs"`
-	Repos    []service.RepoView `json:"repos"`
+	Auth         service.AuthStatus `json:"auth"`
+	Jobs         service.JobStatus  `json:"jobs"`
+	ScanDirs     []string           `json:"scan_dirs"`
+	PollInterval int                `json:"poll_interval"`
+	Repos        []service.RepoView `json:"repos"`
+	Activity     []store.Activity   `json:"activity"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -122,10 +136,12 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		repos = []service.RepoView{}
 	}
 	writeJSON(w, http.StatusOK, StatePayload{
-		Auth:     s.svc.AuthStatus(),
-		Jobs:     s.svc.JobStatus(),
-		ScanDirs: s.svc.ScanDirs(),
-		Repos:    repos,
+		Auth:         s.svc.AuthStatus(),
+		Jobs:         s.svc.JobStatus(),
+		ScanDirs:     s.svc.ScanDirs(),
+		PollInterval: s.svc.PollInterval(),
+		Repos:        repos,
+		Activity:     s.svc.Activity(r.Context()),
 	})
 }
 
@@ -283,12 +299,12 @@ func (s *Server) handleRebuildRun(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, errors.New("missing path"))
 			return
 		}
-		out, err := s.svc.Rebuild(r.Context(), req.Path)
+		out, code, err := s.svc.Rebuild(r.Context(), req.Path)
 		if err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error(), "output": out})
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "output": out, "exit_code": code})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out, "exit_code": code})
 	})(w, r)
 }
 
@@ -312,24 +328,41 @@ func (s *Server) handleRebuildSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"scan_dirs": s.svc.ScanDirs()})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"scan_dirs":     s.svc.ScanDirs(),
+		"poll_interval": s.svc.PollInterval(),
+	})
 }
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	s.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ScanDirs []string `json:"scan_dirs"`
+			ScanDirs     *[]string `json:"scan_dirs"`
+			PollInterval *int      `json:"poll_interval"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		dirs, err := s.svc.SetScanDirs(req.ScanDirs)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
+		resp := map[string]any{"ok": true}
+		if req.ScanDirs != nil {
+			dirs, err := s.svc.SetScanDirs(*req.ScanDirs)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			resp["scan_dirs"] = dirs
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "scan_dirs": dirs})
+		if req.PollInterval != nil {
+			if err := s.svc.SetPollInterval(*req.PollInterval); err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			resp["poll_interval"] = s.svc.PollInterval()
+		}
+		resp["scan_dirs"] = s.svc.ScanDirs()
+		resp["poll_interval"] = s.svc.PollInterval()
+		writeJSON(w, http.StatusOK, resp)
 	})(w, r)
 }
 
@@ -399,4 +432,170 @@ type statusWriter struct {
 func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (s *Server) repoPath(w http.ResponseWriter, r *http.Request) (string, bool) {
+	row, err := s.svc.ResolveRepoID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return "", false
+	}
+	return row.Path, true
+}
+
+func (s *Server) handleRepoDiff(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.svc.Diff(r.Context(), path)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleRepoIncoming(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	info, err := s.svc.Incoming(r.Context(), path)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleRepoBranches(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	info, err := s.svc.Branches(r.Context(), path)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleRepoFetch(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err := s.svc.FetchOne(ctx, path); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleRepoPull(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out, err := s.svc.Pull(ctx, path)
+	if err != nil {
+		resp := map[string]any{"error": err.Error(), "output": out}
+		var de *service.DirtyError
+		if errors.As(err, &de) {
+			resp["dirty_files"] = de.Files
+		}
+		writeJSON(w, http.StatusConflict, resp)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
+}
+
+func (s *Server) handleRepoRebuildRun(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	out, code, err := s.svc.Rebuild(r.Context(), path)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "output": out, "exit_code": code})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out, "exit_code": code})
+}
+
+func (s *Server) handlePullAll(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	sum, err := s.svc.PullAllClean(ctx)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) handleRepoPush(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out, err := s.svc.Push(ctx, path)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "output": out})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
+}
+
+func (s *Server) handleRepoStash(w http.ResponseWriter, r *http.Request) {
+	path, ok := s.repoPath(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	_ = decodeJSON(r, &req)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := s.svc.Stash(ctx, path, req.Action)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "output": out})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": out})
+}
+
+func (s *Server) handleRepoClone(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	dest, err := s.svc.CloneGitHub(ctx, r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": dest})
+}
+
+func (s *Server) handleRepoPin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.svc.SetPinned(r.Context(), r.PathValue("id"), req.Pinned); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

@@ -94,14 +94,20 @@ func (r RemoteInfo) IsGitHub() bool {
 
 // ParseOriginURL extracts the url of [remote "origin"] from a .git/config body.
 func ParseOriginURL(config string) string {
+	return ParseRemoteURLFromConfig(config, "origin")
+}
+
+// ParseRemoteURLFromConfig extracts the url of [remote "<name>"] from a .git/config body.
+func ParseRemoteURLFromConfig(config, name string) string {
 	section := ""
+	want := `[remote "` + name + `"]`
 	for _, line := range strings.Split(config, "\n") {
 		t := strings.TrimSpace(line)
 		if strings.HasPrefix(t, "[") {
 			section = t
 			continue
 		}
-		if section != `[remote "origin"]` {
+		if section != want {
 			continue
 		}
 		if strings.HasPrefix(t, "url") {

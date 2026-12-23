@@ -12,30 +12,40 @@ import (
 	"gitdrift/internal/github"
 )
 
-// SyncGitHub refreshes the GitHub repository cache with bounded concurrency.
+// SyncGitHub refreshes the GitHub repository cache and records the outcome.
 func (s *Service) SyncGitHub(ctx context.Context) error {
+	n, err := s.syncGitHub(ctx)
+	if err != nil {
+		s.logActivity("sync", "", "failed: "+firstLine(err.Error()), false)
+		return err
+	}
+	s.logActivity("sync", "", fmt.Sprintf("synced %d repositories from GitHub", n), true)
+	return nil
+}
+
+func (s *Service) syncGitHub(ctx context.Context) (int, error) {
 	if !s.begin("syncing") {
-		return errors.New("sync already running")
+		return 0, errors.New("sync already running")
 	}
 	defer s.end("syncing")
 
 	tok, err := s.Token(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	c := github.NewClient(tok)
 	c.BaseURL = s.ghBase
 
 	user, err := c.User(ctx)
 	if err != nil {
-		return fmt.Errorf("github user: %w", err)
+		return 0, fmt.Errorf("github user: %w", err)
 	}
 	_ = s.st.SetSetting(settingLogin, user.Login)
 	_ = s.st.SetSetting(settingAvatar, user.AvatarURL)
 
 	repos, err := c.ListRepos(ctx, 5)
 	if err != nil && len(repos) == 0 {
-		return fmt.Errorf("list repos: %w", err)
+		return 0, fmt.Errorf("list repos: %w", err)
 	}
 	if err != nil {
 		log.Printf("gitdrift: list repos partial: %v", err)
@@ -75,6 +85,7 @@ func (s *Service) SyncGitHub(ctx context.Context) error {
 		prev, had := cached[r.FullName]
 		if r.LatestRelease == "" && had {
 			r.LatestRelease = prev.LatestRelease
+			r.ReleaseURL = prev.ReleaseURL
 		}
 		if r.CIStatus == "" && had {
 			r.CIStatus = prev.CIStatus
@@ -86,18 +97,19 @@ func (s *Service) SyncGitHub(ctx context.Context) error {
 		r.SyncedAt = now
 	}
 	if err := s.st.ReplaceGitHubRepos(ctx, repos, now); err != nil {
-		return err
+		return 0, err
 	}
 	_ = s.st.SetSetting(metaLastSync, fmt.Sprint(now))
-	return nil
+	return len(repos), nil
 }
 
 func enrichRepo(ctx context.Context, c *github.Client, r *github.Repo, stopped *atomic.Bool) {
 	if stopped.Load() {
 		return
 	}
-	if tag, err := c.LatestRelease(ctx, r.FullName); err == nil {
+	if tag, relURL, err := c.LatestRelease(ctx, r.FullName); err == nil {
 		r.LatestRelease = tag
+		r.ReleaseURL = relURL
 	} else {
 		var re *github.RateError
 		if errors.As(err, &re) {

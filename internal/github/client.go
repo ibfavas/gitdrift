@@ -44,6 +44,7 @@ type Repo struct {
 	DefaultBranch string   `json:"default_branch"`
 	PushedAt      string   `json:"pushed_at"`
 	LatestRelease string   `json:"latest_release"`
+	ReleaseURL    string   `json:"latest_release_url"`
 	CIStatus      string   `json:"ci_status"` // success|failure|pending|none
 	CIURL         string   `json:"ci_url"`
 	SyncedAt      int64    `json:"synced_at"`
@@ -65,6 +66,7 @@ type apiRepo struct {
 
 type apiRelease struct {
 	TagName string `json:"tag_name"`
+	HTMLURL string `json:"html_url"`
 }
 
 type apiRuns struct {
@@ -206,14 +208,15 @@ func (c *Client) ListRepos(ctx context.Context, maxPages int) ([]Repo, error) {
 	return out, nil
 }
 
-// LatestRelease returns the latest published release tag, "" when none.
-func (c *Client) LatestRelease(ctx context.Context, fullName string) (string, error) {
+// LatestRelease returns the latest published release tag and notes URL,
+// both empty when there is no release.
+func (c *Client) LatestRelease(ctx context.Context, fullName string) (tag, url string, err error) {
 	var r apiRelease
-	_, _, err := c.get(ctx, "/repos/"+escapeRepo(fullName)+"/releases/latest", &r)
+	_, _, err = c.get(ctx, "/repos/"+escapeRepo(fullName)+"/releases/latest", &r)
 	if errors.Is(err, ErrNotFound) {
-		return "", nil
+		return "", "", nil
 	}
-	return r.TagName, err
+	return r.TagName, r.HTMLURL, err
 }
 
 // LatestWorkflowStatus returns the latest Actions run conclusion and URL.

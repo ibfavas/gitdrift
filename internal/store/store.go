@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS github_repos (
   default_branch TEXT NOT NULL,
   pushed_at TEXT NOT NULL,
   latest_release TEXT NOT NULL DEFAULT '',
+  latest_release_url TEXT NOT NULL DEFAULT '',
   ci_status TEXT NOT NULL DEFAULT 'none',
   ci_url TEXT NOT NULL DEFAULT '',
   synced_at INTEGER NOT NULL
@@ -96,15 +97,71 @@ CREATE TABLE IF NOT EXISTS local_repos (
   has_upstream INTEGER NOT NULL DEFAULT 0,
   dirty INTEGER NOT NULL DEFAULT 0,
   inspected_at INTEGER NOT NULL DEFAULT 0,
-  error TEXT NOT NULL DEFAULT ''
+  error TEXT NOT NULL DEFAULT '',
+  upstream_remote TEXT NOT NULL DEFAULT '',
+  suggested_rebuild TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  last_commit_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pinned_repos (
+  path TEXT PRIMARY KEY
 );
 CREATE TABLE IF NOT EXISTS rebuild_commands (
   path TEXT PRIMARY KEY,
   command TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  repo TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  ok INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_local_repos_full_name ON local_repos(full_name);
 `
-	_, err := s.db.Exec(schema)
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	// Forward migrations for databases created by earlier releases.
+	migrations := []struct{ table, column, ddl string }{
+		{"github_repos", "latest_release_url", "TEXT NOT NULL DEFAULT ''"},
+		{"local_repos", "upstream_remote", "TEXT NOT NULL DEFAULT ''"},
+		{"local_repos", "suggested_rebuild", "TEXT NOT NULL DEFAULT ''"},
+		{"local_repos", "size_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"local_repos", "last_commit_at", "INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, m := range migrations {
+		if err := s.ensureColumn(m.table, m.column, m.ddl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) ensureColumn(table, column, ddl string) error {
+	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl)
 	return err
 }
 
@@ -198,14 +255,15 @@ func (s *Store) ReplaceGitHubRepos(ctx context.Context, repos []github.Repo, syn
 	for _, r := range repos {
 		seen[r.FullName] = true
 		topics, _ := json.Marshal(r.Topics)
-		_, err := tx.ExecContext(ctx, `INSERT INTO github_repos(full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,ci_status,ci_url,synced_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		_, err := tx.ExecContext(ctx, `INSERT INTO github_repos(full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,latest_release_url,ci_status,ci_url,synced_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(full_name) DO UPDATE SET name=excluded.name,owner=excluded.owner,private=excluded.private,fork=excluded.fork,
 			  html_url=excluded.html_url,language=excluded.language,topics=excluded.topics,stars=excluded.stars,
 			  default_branch=excluded.default_branch,pushed_at=excluded.pushed_at,latest_release=excluded.latest_release,
+			  latest_release_url=excluded.latest_release_url,
 			  ci_status=excluded.ci_status,ci_url=excluded.ci_url,synced_at=excluded.synced_at`,
 			r.FullName, r.Name, r.Owner, boolInt(r.Private), boolInt(r.Fork), r.HTMLURL, r.Language, string(topics), r.Stars,
-			r.DefaultBranch, r.PushedAt, r.LatestRelease, r.CIStatus, r.CIURL, syncedAt)
+			r.DefaultBranch, r.PushedAt, r.LatestRelease, r.ReleaseURL, r.CIStatus, r.CIURL, syncedAt)
 		if err != nil {
 			return err
 		}
@@ -251,11 +309,16 @@ func (s *Store) SaveLocalRepos(ctx context.Context, repos []localgit.Repo) error
 	seen := map[string]bool{}
 	for _, r := range repos {
 		seen[r.Path] = true
-		_, err := tx.ExecContext(ctx, `INSERT INTO local_repos(path,name,remote_url,full_name,owner)
-			VALUES(?,?,?,?,?)
+		upstream := ""
+		if r.HasUpstreamRemote {
+			upstream = r.Upstream.FullName()
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO local_repos(path,name,remote_url,full_name,owner,upstream_remote,suggested_rebuild,size_bytes)
+			VALUES(?,?,?,?,?,?,?,?)
 			ON CONFLICT(path) DO UPDATE SET name=excluded.name, remote_url=excluded.remote_url,
-			  full_name=excluded.full_name, owner=excluded.owner`,
-			r.Path, r.Name, r.RemoteURL, r.Remote.FullName(), r.Remote.Owner)
+			  full_name=excluded.full_name, owner=excluded.owner, upstream_remote=excluded.upstream_remote,
+			  suggested_rebuild=excluded.suggested_rebuild, size_bytes=excluded.size_bytes`,
+			r.Path, r.Name, r.RemoteURL, r.Remote.FullName(), r.Remote.Owner, upstream, r.SuggestedRebuild, r.SizeBytes)
 		if err != nil {
 			return err
 		}
@@ -289,18 +352,21 @@ func (s *Store) SaveLocalRepos(ctx context.Context, repos []localgit.Repo) error
 
 // LocalRepoRow is the stored local repo with its last inspection state.
 type LocalRepoRow struct {
-	Path        string
-	Name        string
-	RemoteURL   string
-	FullName    string
-	Owner       string
-	State       localgit.State
-	InspectedAt int64
-	Error       string
+	Path             string
+	Name             string
+	RemoteURL        string
+	FullName         string
+	Owner            string
+	UpstreamRemote   string
+	SuggestedRebuild string
+	SizeBytes        int64
+	State            localgit.State
+	InspectedAt      int64
+	Error            string
 }
 
 func (s *Store) ListLocalRepos(ctx context.Context) ([]LocalRepoRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT path,name,remote_url,full_name,owner,branch,local_tag,ahead,behind,has_upstream,dirty,inspected_at,error FROM local_repos ORDER BY name COLLATE NOCASE`)
+	rows, err := s.db.QueryContext(ctx, `SELECT path,name,remote_url,full_name,owner,upstream_remote,suggested_rebuild,size_bytes,branch,local_tag,ahead,behind,has_upstream,dirty,last_commit_at,inspected_at,error FROM local_repos ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +375,8 @@ func (s *Store) ListLocalRepos(ctx context.Context) ([]LocalRepoRow, error) {
 	for rows.Next() {
 		var r LocalRepoRow
 		var hu int
-		if err := rows.Scan(&r.Path, &r.Name, &r.RemoteURL, &r.FullName, &r.Owner, &r.State.Branch, &r.State.LocalTag,
-			&r.State.Ahead, &r.State.Behind, &hu, &r.State.Dirty, &r.InspectedAt, &r.Error); err != nil {
+		if err := rows.Scan(&r.Path, &r.Name, &r.RemoteURL, &r.FullName, &r.Owner, &r.UpstreamRemote, &r.SuggestedRebuild, &r.SizeBytes, &r.State.Branch, &r.State.LocalTag,
+			&r.State.Ahead, &r.State.Behind, &hu, &r.State.Dirty, &r.State.LastCommitAt, &r.InspectedAt, &r.Error); err != nil {
 			return nil, err
 		}
 		r.State.HasUpstream = hu != 0
@@ -322,9 +388,9 @@ func (s *Store) ListLocalRepos(ctx context.Context) ([]LocalRepoRow, error) {
 func (s *Store) LocalRepoByPath(ctx context.Context, path string) (*LocalRepoRow, error) {
 	var r LocalRepoRow
 	var hu int
-	err := s.db.QueryRowContext(ctx, `SELECT path,name,remote_url,full_name,owner,branch,local_tag,ahead,behind,has_upstream,dirty,inspected_at,error FROM local_repos WHERE path=?`, path).
-		Scan(&r.Path, &r.Name, &r.RemoteURL, &r.FullName, &r.Owner, &r.State.Branch, &r.State.LocalTag,
-			&r.State.Ahead, &r.State.Behind, &hu, &r.State.Dirty, &r.InspectedAt, &r.Error)
+	err := s.db.QueryRowContext(ctx, `SELECT path,name,remote_url,full_name,owner,upstream_remote,suggested_rebuild,size_bytes,branch,local_tag,ahead,behind,has_upstream,dirty,last_commit_at,inspected_at,error FROM local_repos WHERE path=?`, path).
+		Scan(&r.Path, &r.Name, &r.RemoteURL, &r.FullName, &r.Owner, &r.UpstreamRemote, &r.SuggestedRebuild, &r.SizeBytes, &r.State.Branch, &r.State.LocalTag,
+			&r.State.Ahead, &r.State.Behind, &hu, &r.State.Dirty, &r.State.LastCommitAt, &r.InspectedAt, &r.Error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -336,14 +402,14 @@ func (s *Store) LocalRepoByPath(ctx context.Context, path string) (*LocalRepoRow
 }
 
 func (s *Store) UpdateLocalState(ctx context.Context, path string, st localgit.State, errMsg string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE local_repos SET branch=?,local_tag=?,ahead=?,behind=?,has_upstream=?,dirty=?,inspected_at=?,error=? WHERE path=?`,
-		st.Branch, st.LocalTag, st.Ahead, st.Behind, boolInt(st.HasUpstream), st.Dirty, time.Now().Unix(), errMsg, path)
+	_, err := s.db.ExecContext(ctx, `UPDATE local_repos SET branch=?,local_tag=?,ahead=?,behind=?,has_upstream=?,dirty=?,last_commit_at=?,inspected_at=?,error=? WHERE path=?`,
+		st.Branch, st.LocalTag, st.Ahead, st.Behind, boolInt(st.HasUpstream), st.Dirty, st.LastCommitAt, time.Now().Unix(), errMsg, path)
 	return err
 }
 
 // ListGitHubRepos returns cached GitHub repos.
 func (s *Store) ListGitHubRepos(ctx context.Context) ([]github.Repo, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,ci_status,ci_url,synced_at
+	rows, err := s.db.QueryContext(ctx, `SELECT full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,latest_release_url,ci_status,ci_url,synced_at
 		FROM github_repos ORDER BY full_name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -355,7 +421,7 @@ func (s *Store) ListGitHubRepos(ctx context.Context) ([]github.Repo, error) {
 		var priv, fork int
 		var topics string
 		if err := rows.Scan(&r.FullName, &r.Name, &r.Owner, &priv, &fork, &r.HTMLURL, &r.Language, &topics, &r.Stars,
-			&r.DefaultBranch, &r.PushedAt, &r.LatestRelease, &r.CIStatus, &r.CIURL, &r.SyncedAt); err != nil {
+			&r.DefaultBranch, &r.PushedAt, &r.LatestRelease, &r.ReleaseURL, &r.CIStatus, &r.CIURL, &r.SyncedAt); err != nil {
 			return nil, err
 		}
 		r.Private = priv != 0
@@ -371,10 +437,10 @@ func (s *Store) GitHubRepoByFullName(ctx context.Context, fullName string) (*git
 	var r github.Repo
 	var priv, fork int
 	var topics string
-	err := s.db.QueryRowContext(ctx, `SELECT full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,ci_status,ci_url,synced_at
+	err := s.db.QueryRowContext(ctx, `SELECT full_name,name,owner,private,fork,html_url,language,topics,stars,default_branch,pushed_at,latest_release,latest_release_url,ci_status,ci_url,synced_at
 		FROM github_repos WHERE full_name=?`, fullName).
 		Scan(&r.FullName, &r.Name, &r.Owner, &priv, &fork, &r.HTMLURL, &r.Language, &topics, &r.Stars,
-			&r.DefaultBranch, &r.PushedAt, &r.LatestRelease, &r.CIStatus, &r.CIURL, &r.SyncedAt)
+			&r.DefaultBranch, &r.PushedAt, &r.LatestRelease, &r.ReleaseURL, &r.CIStatus, &r.CIURL, &r.SyncedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -421,4 +487,75 @@ func (s *Store) AllRebuildCommands(ctx context.Context) (map[string]string, erro
 		m[p] = c
 	}
 	return m, rows.Err()
+}
+
+// Activity is a recorded git/GitHub action for the activity stream.
+type Activity struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Repo      string `json:"repo"`
+	Message   string `json:"message"`
+	OK        bool   `json:"ok"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// AddActivity records an action and trims old rows to keep the table small.
+func (s *Store) AddActivity(ctx context.Context, kind, repo, message string, ok bool, at int64) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO activity(kind,repo,message,ok,created_at) VALUES(?,?,?,?,?)`,
+		kind, repo, message, boolInt(ok), at); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM activity WHERE id NOT IN (SELECT id FROM activity ORDER BY id DESC LIMIT 200)`)
+	return err
+}
+
+// ListActivity returns the newest activity entries first.
+func (s *Store) ListActivity(ctx context.Context, limit int) ([]Activity, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,repo,message,ok,created_at FROM activity ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Activity{}
+	for rows.Next() {
+		var a Activity
+		var okInt int
+		if err := rows.Scan(&a.ID, &a.Kind, &a.Repo, &a.Message, &okInt, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		a.OK = okInt != 0
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// SetPinned marks or unmarks a local repo path as pinned.
+func (s *Store) SetPinned(ctx context.Context, path string, pinned bool) error {
+	if pinned {
+		_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO pinned_repos(path) VALUES(?)`, path)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM pinned_repos WHERE path=?`, path)
+	return err
+}
+
+// PinnedPaths returns the set of pinned local repo paths.
+func (s *Store) PinnedPaths(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT path FROM pinned_repos`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out[p] = true
+	}
+	return out, rows.Err()
 }

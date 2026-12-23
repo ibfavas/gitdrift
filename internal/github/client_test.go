@@ -24,7 +24,7 @@ func TestClientEndpoints(t *testing.T) {
 		w.Write([]byte(`[]`))
 	})
 	mux.HandleFunc("/repos/ibfavas/a/releases/latest", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"tag_name":"v1.2.3"}`))
+		w.Write([]byte(`{"tag_name":"v1.2.3","html_url":"https://github.com/ibfavas/a/releases/tag/v1.2.3"}`))
 	})
 	mux.HandleFunc("/repos/ibfavas/a/actions/runs", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"workflow_runs":[{"status":"completed","conclusion":"failure","html_url":"https://github.com/ibfavas/a/actions/runs/1"}]}`))
@@ -59,13 +59,13 @@ func TestClientEndpoints(t *testing.T) {
 	if len(repos) != 1 || repos[0].FullName != "ibfavas/a" || repos[0].Stars != 3 || repos[0].Language != "Go" || len(repos[0].Topics) != 1 {
 		t.Fatalf("ListRepos = %+v", repos)
 	}
-	tag, err := c.LatestRelease(ctx, "ibfavas/a")
-	if err != nil || tag != "v1.2.3" {
-		t.Errorf("LatestRelease = %q, %v", tag, err)
+	tag, relURL, err := c.LatestRelease(ctx, "ibfavas/a")
+	if err != nil || tag != "v1.2.3" || relURL == "" {
+		t.Errorf("LatestRelease = %q %q, %v", tag, relURL, err)
 	}
-	tag, err = c.LatestRelease(ctx, "ibfavas/norel")
-	if err != nil || tag != "" {
-		t.Errorf("missing release should be empty, got %q, %v", tag, err)
+	tag, relURL, err = c.LatestRelease(ctx, "ibfavas/norel")
+	if err != nil || tag != "" || relURL != "" {
+		t.Errorf("missing release should be empty, got %q %q, %v", tag, relURL, err)
 	}
 	st, url, err := c.LatestWorkflowStatus(ctx, "ibfavas/a")
 	if err != nil || st != "failure" || url == "" {
@@ -75,7 +75,7 @@ func TestClientEndpoints(t *testing.T) {
 	if err != nil || st != "none" {
 		t.Errorf("no runs status = %q, %v", st, err)
 	}
-	_, err = c.LatestRelease(ctx, "limited")
+	_, _, err = c.LatestRelease(ctx, "limited")
 	var re *RateError
 	if !errors.As(err, &re) {
 		t.Errorf("expected RateError, got %v", err)

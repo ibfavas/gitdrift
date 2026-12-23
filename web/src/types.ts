@@ -17,6 +17,7 @@ export type JobStatus = {
 }
 
 export type RepoView = {
+  id: string
   path: string
   name: string
   owner: string
@@ -33,10 +34,19 @@ export type RepoView = {
   pushed_at: string
   html_url: string
   latest_release: string
+  latest_release_url: string
   local_tag: string
   update_available: boolean
   ci_status: string
   ci_url: string
+  fork: boolean
+  upstream_remote: string
+  presence: 'local_gh' | 'local_only' | 'github_only'
+  ownership: 'yours' | 'fork' | 'clone'
+  suggested_rebuild: string
+  size_bytes: number
+  last_commit_at: number
+  pinned: boolean
   branch: string
   ahead: number
   behind: number
@@ -48,11 +58,22 @@ export type RepoView = {
   github_cached: boolean
 }
 
+export type Activity = {
+  id: number
+  kind: string
+  repo: string
+  message: string
+  ok: boolean
+  created_at: number
+}
+
 export type StatePayload = {
   auth: AuthStatus
   jobs: JobStatus
   scan_dirs: string[]
+  poll_interval: number
   repos: RepoView[]
+  activity: Activity[]
 }
 
 export type DeviceStatus = {
@@ -67,7 +88,56 @@ export type DeviceStatus = {
 export type RepoDetail = {
   repo: RepoView
   incoming: string[]
+  stat?: string
   log_error?: string
 }
 
-export type FilterTab = 'all' | 'mine' | 'tools' | 'updates'
+export type StatusFile = {
+  status: string
+  path: string
+}
+
+export type RepoDiff = {
+  files: StatusFile[]
+  diff: string
+  truncated: boolean
+}
+
+export type IncomingInfo = {
+  commits: string[]
+  stat: string
+  has_upstream: boolean
+  upstream: string
+  branch: string
+  behind: number
+  ahead: number
+}
+
+export type BranchesInfo = {
+  current: string
+  detached: boolean
+  head: string
+  branches: string[]
+  upstream: string
+  has_upstream: boolean
+  stash_count: number
+}
+
+export type PullAllSummary = {
+  pulled: string[]
+  up_to_date: string[]
+  skipped_dirty: string[]
+  skipped_diverged: string[]
+  skipped_no_upstream: string[]
+  failed: Array<{ name: string; path: string; error: string }>
+}
+
+export type PullErrorResponse = {
+  error: string
+  output?: string
+  dirty_files?: string[]
+}
+
+export type View = 'dashboard' | 'attention' | 'activity' | 'repos' | 'settings'
+export type RepoTab = 'all' | 'yours' | 'forks' | 'tools' | 'local' | 'github' | 'updates'
+export type DrawerTab = 'incoming' | 'diff' | 'rebuild'

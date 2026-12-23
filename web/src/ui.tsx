@@ -1,7 +1,12 @@
 import { useEffect, type ReactNode } from 'react'
+import { IconRefresh } from './icons'
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
+}
+
+export function Spinner({ className, width, height }: { className?: string; width?: number; height?: number }) {
+  return <IconRefresh className={cx('gd-spin', className)} width={width} height={height} />
 }
 
 export function Button({
@@ -13,23 +18,30 @@ export function Button({
   type = 'button',
   className,
   ariaLabel,
+  size = 'md',
 }: {
   children: ReactNode
   onClick?: () => void
-  variant?: 'default' | 'primary' | 'ghost' | 'danger'
+  variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'success'
   disabled?: boolean
   title?: string
   type?: 'button' | 'submit'
   className?: string
   ariaLabel?: string
+  size?: 'sm' | 'md'
 }) {
   const base =
-    'inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed select-none'
+    'inline-flex items-center justify-center gap-1.5 rounded-[6px] border font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed select-none whitespace-nowrap'
+  const sizes = {
+    sm: 'h-6 px-2 text-[11.5px]',
+    md: 'h-8 px-3 text-[12.5px]',
+  }
   const styles: Record<string, string> = {
-    default: 'border-line-strong bg-raised text-ink hover:bg-hover active:bg-line',
-    primary: 'border-accent/50 bg-accent/15 text-accent hover:bg-accent/25 active:bg-accent/30',
-    ghost: 'border-transparent bg-transparent text-muted hover:bg-raised hover:text-ink',
-    danger: 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/20',
+    default: 'border-line-strong bg-panel text-ink hover:bg-hover active:bg-line',
+    primary: 'border-accent bg-accent text-on-accent hover:opacity-90 active:opacity-80',
+    success: 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15',
+    ghost: 'border-transparent bg-transparent text-muted hover:bg-hover hover:text-ink',
+    danger: 'border-bad/35 bg-bad-soft text-bad hover:bg-bad/15',
   }
   return (
     <button
@@ -38,38 +50,81 @@ export function Button({
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={onClick}
-      className={cx(base, styles[variant], className)}
+      className={cx(base, sizes[size], styles[variant], className)}
     >
       {children}
     </button>
   )
 }
 
-export function Badge({
+export function IconButton({
+  children,
+  onClick,
+  title,
+  disabled,
+  ariaLabel,
+  tone = 'neutral',
+}: {
+  children: ReactNode
+  onClick?: () => void
+  title: string
+  disabled?: boolean
+  ariaLabel?: string
+  tone?: 'neutral' | 'accent' | 'warn' | 'bad'
+}) {
+  const tones: Record<string, string> = {
+    neutral: 'text-muted hover:text-ink hover:border-line-strong',
+    accent: 'text-accent hover:bg-accent-soft hover:border-accent/40',
+    warn: 'text-warn hover:bg-warn-soft hover:border-warn/40',
+    bad: 'text-bad hover:bg-bad-soft hover:border-bad/40',
+  }
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={ariaLabel ?? title}
+      disabled={disabled}
+      onClick={onClick}
+      className={cx(
+        'inline-flex size-7 items-center justify-center rounded-[6px] border border-transparent transition-colors disabled:opacity-35 disabled:cursor-not-allowed',
+        tones[tone],
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+export type PillTone = 'neutral' | 'ok' | 'warn' | 'bad' | 'accent'
+
+export function Pill({
   children,
   tone = 'neutral',
   mono,
   title,
+  className,
 }: {
   children: ReactNode
-  tone?: 'neutral' | 'ok' | 'warn' | 'bad' | 'accent'
+  tone?: PillTone
   mono?: boolean
   title?: string
+  className?: string
 }) {
-  const tones: Record<string, string> = {
-    neutral: 'border-line-strong text-muted',
-    ok: 'border-ok/35 text-ok bg-ok/10',
-    warn: 'border-warn/35 text-warn bg-warn/10',
-    bad: 'border-bad/40 text-bad bg-bad/10',
-    accent: 'border-accent/35 text-accent bg-accent/10',
+  const tones: Record<PillTone, string> = {
+    neutral: 'border-line-strong bg-raised text-muted',
+    ok: 'border-ok/25 bg-ok-soft text-ok',
+    warn: 'border-warn/25 bg-warn-soft text-warn',
+    bad: 'border-bad/25 bg-bad-soft text-bad',
+    accent: 'border-accent/25 bg-accent-soft text-accent',
   }
   return (
     <span
       title={title}
       className={cx(
-        'inline-flex h-[18px] items-center rounded-[3px] border px-1.5 text-[10.5px] font-medium leading-none whitespace-nowrap',
+        'inline-flex h-[21px] items-center gap-1 rounded-[5px] border px-1.5 text-[11px] font-medium leading-none whitespace-nowrap',
         mono && 'font-mono',
         tones[tone],
+        className,
       )}
     >
       {children}
@@ -77,22 +132,50 @@ export function Badge({
   )
 }
 
-export function Dot({ tone }: { tone: 'ok' | 'warn' | 'bad' | 'muted' | 'accent' }) {
-  const tones: Record<string, string> = {
-    ok: 'bg-ok',
-    warn: 'bg-warn',
-    bad: 'bg-bad',
-    muted: 'bg-faint',
-    accent: 'bg-accent',
-  }
-  return <span className={cx('inline-block size-[7px] shrink-0 rounded-full', tones[tone])} />
+export function Card({
+  children,
+  className,
+  padded = true,
+}: {
+  children: ReactNode
+  className?: string
+  padded?: boolean
+}) {
+  return (
+    <div className={cx('rounded-[10px] border border-line bg-panel', padded && 'p-4', className)}>{children}</div>
+  )
+}
+
+export function SectionHead({
+  title,
+  count,
+  action,
+  subtitle,
+}: {
+  title: string
+  count?: number | string
+  action?: ReactNode
+  subtitle?: string
+}) {
+  return (
+    <div className="mb-2.5 flex items-end justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+          {count !== undefined && <span className="font-mono text-[11.5px] text-faint">{count}</span>}
+        </div>
+        {subtitle && <p className="mt-0.5 text-[11.5px] text-faint">{subtitle}</p>}
+      </div>
+      {action}
+    </div>
+  )
 }
 
 export function Modal({
   title,
   onClose,
   children,
-  width = 'max-w-[460px]',
+  width = 'max-w-[480px]',
 }: {
   title: string
   onClose: () => void
@@ -108,7 +191,7 @@ export function Modal({
   }, [onClose])
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[10vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -117,21 +200,22 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cx('w-full rounded-[5px] border border-line-strong bg-panel shadow-2xl shadow-black/50', width)}
+        className={cx('gd-fade w-full rounded-[10px] border border-line-strong bg-panel shadow-xl shadow-black/15', width)}
       >
-        <div className="flex h-10 items-center justify-between border-b border-line px-3.5">
-          <h2 className="text-[13px] font-semibold tracking-tight">{title}</h2>
+        <div className="flex h-11 items-center justify-between border-b border-line px-4">
+          <h2 className="text-[13.5px] font-semibold tracking-[-0.01em]">{title}</h2>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="flex size-6 items-center justify-center rounded-[3px] text-muted hover:bg-raised hover:text-ink"
+            className="flex size-7 items-center justify-center rounded-[5px] text-muted hover:bg-hover hover:text-ink"
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
               <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
         </div>
-        <div className="p-3.5">{children}</div>
+        <div className="p-4">{children}</div>
       </div>
     </div>
   )
@@ -140,29 +224,36 @@ export function Modal({
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-muted">{label}</span>
+      <span className="mb-1 block text-[12px] font-medium text-muted">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-faint">{hint}</span>}
+      {hint && <span className="mt-1 block text-[11.5px] text-faint">{hint}</span>}
     </label>
   )
 }
 
 export const inputClass =
-  'h-7 w-full rounded-[4px] border border-line-strong bg-bg px-2 text-[12px] text-ink placeholder:text-faint focus:border-accent focus:outline-none'
+  'h-8 w-full rounded-[6px] border border-line-strong bg-panel px-2.5 text-[12.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none'
+
+export const selectClass =
+  'h-8 rounded-[6px] border border-line-strong bg-panel px-2 text-[12px] text-muted focus:border-accent focus:outline-none'
 
 export function relativeTime(unix: number): string {
   if (!unix) return 'never'
   const diff = Math.floor(Date.now() / 1000) - unix
-  if (diff < 60) return 'just now'
+  if (diff < 10) return 'just now'
+  if (diff < 60) return `${diff}s ago`
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
   if (diff < 30 * 86400) return `${Math.floor(diff / 86400)}d ago`
   return new Date(unix * 1000).toLocaleDateString()
 }
 
-export function shortDate(iso: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+export function clockTime(unix: number): string {
+  if (!unix) return ''
+  return new Date(unix * 1000).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }

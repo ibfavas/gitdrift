@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { AuthStatus, DeviceStatus } from './types'
-import { Button, Modal } from './ui'
+import { Button, Modal, Pill, Spinner } from './ui'
+import { IconCopy } from './icons-extra'
 
 export default function AuthModal({
   auth,
@@ -100,29 +101,30 @@ export default function AuthModal({
     <Modal title="GitHub connection" onClose={onClose}>
       {connected && !device ? (
         <div className="space-y-3">
-          <div className="flex items-center gap-3 rounded-[4px] border border-line bg-bg/50 px-3 py-2.5">
+          <div className="flex items-center gap-3 rounded-[8px] border border-line bg-raised px-3 py-2.5">
             {auth?.avatar_url ? (
-              <img src={auth.avatar_url} alt="" className="size-8 rounded-full border border-line-strong" />
+              <img src={auth.avatar_url} alt="" className="size-9 rounded-full border border-line-strong" />
             ) : (
-              <span className="flex size-8 items-center justify-center rounded-full border border-line-strong bg-raised font-mono text-[12px]">
+              <span className="flex size-9 items-center justify-center rounded-full border border-line-strong bg-panel font-mono text-[12px]">
                 {(auth?.login || 'gh').slice(0, 2)}
               </span>
             )}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-medium">{auth?.login || 'GitHub account'}</div>
-              <div className="text-[11px] text-muted">
+              <div className="mt-0.5 text-[11.5px] text-muted">
                 {auth?.source === 'pat' ? (
-                  <>Using <span className="font-mono">GITHUB_TOKEN</span> from the environment</>
+                  <>Using GITHUB_TOKEN from the environment</>
                 ) : (
-                  <>OAuth Device Flow{auth?.token_expires_at ? ' · auto-refreshing token' : ''}</>
+                  <>Connected with OAuth Device Flow · tokens refresh automatically</>
                 )}
               </div>
             </div>
+            <Pill tone="ok">Connected</Pill>
           </div>
           <div className="flex items-center justify-end gap-2">
             {auth?.source === 'oauth' && (
               <Button variant="danger" disabled={loggingOut} onClick={() => void logout()}>
-                {loggingOut ? 'Disconnecting…' : 'Disconnect'}
+                {loggingOut ? 'Disconnecting' : 'Disconnect'}
               </Button>
             )}
             <Button onClick={onClose}>Done</Button>
@@ -131,21 +133,20 @@ export default function AuthModal({
       ) : (
         <div className="space-y-3">
           <p className="text-[12.5px] leading-relaxed text-muted">
-            Sign in with GitHub&apos;s device flow. No client secret is used; gitdrift polls GitHub until you approve
-            the code in your browser.
+            Connect with GitHub's device flow. gitdrift requests a short code, opens no callback URL, and polls until you
+            approve it in the browser. No client secret is involved.
           </p>
 
           {!auth?.client_id_set && (
-            <div className="rounded-[4px] border border-warn/35 bg-warn/10 px-2.5 py-2 text-[12px] text-warn">
-              No OAuth client id is configured. Set the public{' '}
-              <span className="font-mono">GITHUB_CLIENT_ID</span> environment variable, or build with{' '}
-              <span className="font-mono">-ldflags &quot;-X gitdrift/internal/auth.DefaultClientID=&lt;id&gt;&quot;</span>
-              . A personal token via <span className="font-mono">GITHUB_TOKEN</span> also works for headless use.
+            <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] text-warn">
+              No OAuth client id is configured. Set the GITHUB_CLIENT_ID environment variable or build with{' '}
+              <span className="font-mono">-ldflags "-X gitdrift/internal/auth.DefaultClientID=&lt;id&gt;"</span>. A
+              personal token via GITHUB_TOKEN also works headless.
             </div>
           )}
 
           {error && (
-            <div className="rounded-[4px] border border-bad/40 bg-bad/10 px-2.5 py-2 text-[12px] text-bad">{error}</div>
+            <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2 text-[12px] text-bad">{error}</div>
           )}
 
           {!device && (
@@ -154,34 +155,35 @@ export default function AuthModal({
                 Cancel
               </Button>
               <Button variant="primary" disabled={busy || !auth?.client_id_set} onClick={() => void start()}>
-                {busy ? 'Requesting code…' : 'Connect GitHub'}
+                {busy ? <Spinner /> : null}
+                {busy ? 'Requesting code' : 'Connect GitHub'}
               </Button>
             </div>
           )}
 
           {device && (pending || complete) && (
-            <div className="space-y-3 rounded-[5px] border border-line bg-bg/50 p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Enter this code on GitHub</div>
+            <div className="space-y-3 rounded-[8px] border border-line bg-raised p-4">
+              <div className="text-[12px] font-medium text-muted">Enter this code at GitHub</div>
               <div className="flex items-center gap-2">
-                <code className="flex-1 rounded-[4px] border border-line-strong bg-panel px-3 py-2 text-center font-mono text-[22px] font-semibold tracking-[0.18em] text-ink select-all">
+                <code className="flex-1 rounded-[6px] border border-line-strong bg-panel px-3 py-2.5 text-center font-mono text-[24px] font-semibold tracking-[0.16em] text-ink select-all">
                   {device.user_code}
                 </code>
-                <Button onClick={() => void copyCode()} className="h-[42px]">
-                  {copied ? 'Copied' : 'Copy'}
+                <Button onClick={() => void copyCode()} className="h-[46px]">
+                  {copied ? 'Copied' : <><IconCopy /> Copy</>}
                 </Button>
               </div>
               <a
                 href={device.verification_uri || 'https://github.com/login/device'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block break-all text-[12.5px] text-accent underline underline-offset-2 hover:text-ink"
+                className="block break-all text-[12.5px] font-medium text-accent underline underline-offset-2 hover:opacity-80"
               >
                 {device.verification_uri || 'https://github.com/login/device'}
               </a>
               <div className="flex items-center justify-between border-t border-line pt-2.5 text-[12px]">
                 <span className="flex items-center gap-2 text-muted">
-                  <span className="inline-block size-2 animate-pulse rounded-full bg-accent" />
-                  {complete ? 'Approved. Loading repositories…' : 'Waiting for authorization…'}
+                  {complete ? <Pill tone="ok">Approved</Pill> : <Spinner />}
+                  {complete ? 'Connected. Loading repositories.' : 'Waiting for authorization'}
                 </span>
                 {!complete && typeof device.expires_in === 'number' && (
                   <span className="font-mono text-[11px] text-faint">
@@ -201,7 +203,7 @@ export default function AuthModal({
 
           {device && (device.state === 'denied' || device.state === 'expired' || device.state === 'error') && (
             <div className="space-y-2">
-              <div className="rounded-[4px] border border-bad/40 bg-bad/10 px-2.5 py-2 text-[12px] text-bad">
+              <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2 text-[12px] text-bad">
                 {device.state === 'denied'
                   ? 'Authorization was denied on GitHub.'
                   : device.state === 'expired'

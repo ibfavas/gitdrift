@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -24,11 +23,16 @@ const (
 
 // Repo is a discovered local git working tree.
 type Repo struct {
-	Path      string
-	Name      string
-	RemoteURL string
-	Remote    RemoteInfo
-	HasRemote bool
+	Path              string
+	Name              string
+	RemoteURL         string
+	Remote            RemoteInfo
+	HasRemote         bool
+	UpstreamURL       string
+	Upstream          RemoteInfo
+	HasUpstreamRemote bool
+	SuggestedRebuild  string
+	SizeBytes         int64
 }
 
 // ExpandDirs resolves ~ and normalizes configured scan directories.
@@ -128,17 +132,34 @@ func openRepo(dir string) (Repo, bool) {
 			r.HasRemote = true
 		}
 	}
+	if cfg, err := os.ReadFile(filepath.Join(dir, ".git", "config")); err == nil {
+		r.UpstreamURL = ParseRemoteURLFromConfig(string(cfg), "upstream")
+	}
+	if r.UpstreamURL == "" {
+		if out, err := gitOutput(context.Background(), dir, 5*time.Second, "config", "--get", "remote.upstream.url"); err == nil {
+			r.UpstreamURL = strings.TrimSpace(out)
+		}
+	}
+	if r.UpstreamURL != "" {
+		if info, ok := ParseRemoteURL(r.UpstreamURL); ok {
+			r.Upstream = info
+			r.HasUpstreamRemote = true
+		}
+	}
+	r.SuggestedRebuild = DetectRebuildSuggestion(dir)
+	r.SizeBytes = DirSize(dir)
 	return r, true
 }
 
 // State is the computed local status for a repo.
 type State struct {
-	Branch      string `json:"branch"`
-	HasUpstream bool   `json:"has_upstream"`
-	Ahead       int    `json:"ahead"`
-	Behind      int    `json:"behind"`
-	Dirty       int    `json:"dirty"`
-	LocalTag    string `json:"local_tag"`
+	Branch       string `json:"branch"`
+	HasUpstream  bool   `json:"has_upstream"`
+	Ahead        int    `json:"ahead"`
+	Behind       int    `json:"behind"`
+	Dirty        int    `json:"dirty"`
+	LocalTag     string `json:"local_tag"`
+	LastCommitAt int64  `json:"last_commit_at"`
 }
 
 func gitOutput(ctx context.Context, dir string, timeout time.Duration, args ...string) (string, error) {
@@ -187,6 +208,11 @@ func Inspect(ctx context.Context, dir string) State {
 	}
 	if out, err := gitOutput(ctx, dir, statusTimeout, "describe", "--tags", "--abbrev=0"); err == nil {
 		st.LocalTag = strings.TrimSpace(out)
+	}
+	if out, err := gitOutput(ctx, dir, statusTimeout, "log", "-1", "--format=%ct"); err == nil {
+		if n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64); perr == nil {
+			st.LastCommitAt = n
+		}
 	}
 	return st
 }
@@ -241,29 +267,4 @@ func LogUpstream(ctx context.Context, dir string, limit int) ([]string, error) {
 // Pull fast-forwards only; callers must check Dirty before calling.
 func Pull(ctx context.Context, dir string) (string, error) {
 	return gitOutput(ctx, dir, fetchTimeout, "pull", "--ff-only")
-}
-
-// RunShell executes a user-saved rebuild command in the repo directory.
-func RunShell(ctx context.Context, dir, command string) (string, error) {
-	cctx, cancel := context.WithTimeout(ctx, runTimeout)
-	defer cancel()
-	sh, flag := "sh", "-c"
-	if runtime.GOOS == "windows" {
-		sh, flag = "cmd", "/C"
-	}
-	cmd := exec.CommandContext(cctx, sh, flag, command)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
-	s := string(out)
-	if len(s) > 32*1024 {
-		s = s[len(s)-32*1024:]
-	}
-	if err != nil {
-		if cctx.Err() != nil {
-			return s, errors.New("command timed out")
-		}
-		return s, err
-	}
-	return s, nil
 }

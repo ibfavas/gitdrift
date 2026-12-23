@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import type { AuthStatus, DeviceStatus } from './types'
 import { Button, Modal, Pill, Spinner } from './ui'
-import { IconCopy } from './icons-extra'
+import { safeUrl } from './lib'
+import { IconCopy } from './icons'
 
 export default function AuthModal({
   auth,
@@ -103,7 +104,7 @@ export default function AuthModal({
         <div className="space-y-3">
           <div className="flex items-center gap-3 rounded-[8px] border border-line bg-raised px-3 py-2.5">
             {auth?.avatar_url ? (
-              <img src={auth.avatar_url} alt="" className="size-9 rounded-full border border-line-strong" />
+              <img src={safeUrl(auth.avatar_url)} alt="" className="size-9 rounded-full border border-line-strong" />
             ) : (
               <span className="flex size-9 items-center justify-center rounded-full border border-line-strong bg-panel font-mono text-[12px]">
                 {(auth?.login || 'gh').slice(0, 2)}
@@ -173,7 +174,7 @@ export default function AuthModal({
                 </Button>
               </div>
               <a
-                href={device.verification_uri || 'https://github.com/login/device'}
+                href={safeUrl(device.verification_uri) || 'https://github.com/login/device'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block break-all text-[12.5px] font-medium text-accent underline underline-offset-2 hover:opacity-80"

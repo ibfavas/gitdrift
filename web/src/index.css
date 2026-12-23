@@ -22,6 +22,9 @@
   --color-bad-soft: var(--bad-soft);
   --color-sidebar: var(--sidebar);
   --color-on-accent: var(--on-accent);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-ink: var(--primary-ink);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 }
@@ -34,11 +37,14 @@
   --hover: #eef1f5;
   --line: #e3e7ec;
   --line-strong: #cfd6df;
-  --ink: #171b21;
-  --muted: #586272;
-  --faint: #7d8898;
+  --ink: #151a20;
+  --muted: #47525f;
+  --faint: #65707e;
   --accent: #1d5fd6;
   --accent-soft: #e6efff;
+  --primary: #2c3785;
+  --primary-hover: #232c6e;
+  --primary-ink: #ffffff;
   --ok: #157a50;
   --ok-soft: #e4f5ec;
   --warn: #a65a05;
@@ -63,11 +69,14 @@ html.dark {
   --hover: #1f2934;
   --line: #242d39;
   --line-strong: #343f4f;
-  --ink: #e7ecf2;
-  --muted: #98a4b4;
-  --faint: #6a7686;
-  --accent: #6aa6ff;
+  --ink: #eef2f7;
+  --muted: #a9b5c6;
+  --faint: #8491a2;
+  --accent: #78b0ff;
   --accent-soft: #172a44;
+  --primary: #4f5fd6;
+  --primary-hover: #6272e6;
+  --primary-ink: #ffffff;
   --ok: #45c48a;
   --ok-soft: #122c21;
   --warn: #e0a23c;
@@ -100,7 +109,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -125,7 +134,6 @@ input,
 select,
 textarea {
   font: inherit;
-  color: inherit;
 }
 
 button {
@@ -161,6 +169,36 @@ pre {
 
 .gd-fade {
   animation: gd-fade 0.16s ease-out;
+}
+
+@keyframes gd-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.gd-drawer-in {
+  animation: gd-drawer-in 0.2s ease-out;
+}
+
+@keyframes gd-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gd-toast-in {
+  animation: gd-toast-in 0.18s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

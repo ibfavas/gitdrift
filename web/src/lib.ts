@@ -86,18 +86,6 @@ export function plural(n: number, one: string, many?: string): string {
   return `${n} ${n === 1 ? one : (many ?? one + 's')}`
 }
 
-export function issueSummary(r: RepoView): string[] {
-  const parts: string[] = []
-  if (r.dirty > 0) parts.push(`${plural(r.dirty, 'uncommitted change')}`)
-  if (r.behind > 0) parts.push(`${r.behind} behind ${upstreamLabel(r)}`)
-  if (r.ahead > 0) parts.push(`${r.ahead} ahead`)
-  if (r.github_cached && r.ci_status === 'failure') parts.push('CI failing')
-  if (r.error) parts.push('last fetch failed')
-  if (r.latest_release && r.local_tag !== r.latest_release && r.cloned) {
-    parts.push(`release ${r.latest_release} (local ${r.local_tag || 'untagged'})`)
-  }
-  return parts
-}
 
 export type BadgeTone = 'neutral' | 'ok' | 'warn' | 'bad' | 'accent'
 
@@ -158,4 +146,16 @@ export function formatBytes(n: number): string {
     i++
   }
   return `${v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`
+}
+
+// safeUrl returns the URL only when it uses http or https; anything else becomes "".
+export function safeUrl(raw: string | undefined | null): string {
+  if (!raw) return ''
+  try {
+    const u = new URL(raw)
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString()
+  } catch {
+    /* invalid URL */
+  }
+  return ''
 }

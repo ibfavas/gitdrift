@@ -254,22 +254,6 @@ func normalizeConclusion(status, conclusion string) string {
 	}
 }
 
-// Remaining returns the rate limit remaining header value, or -1 if absent.
-func Remaining(h http.Header) int {
-	if h == nil {
-		return -1
-	}
-	v := h.Get("X-RateLimit-Remaining")
-	if v == "" {
-		return -1
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil {
-		return -1
-	}
-	return n
-}
-
 func escapeRepo(fullName string) string {
 	parts := strings.SplitN(fullName, "/", 2)
 	if len(parts) != 2 {

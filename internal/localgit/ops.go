@@ -77,7 +77,7 @@ func Push(ctx context.Context, dir string) (string, error) {
 
 // PushSetUpstream pushes the current branch to origin and sets upstream.
 func PushSetUpstream(ctx context.Context, dir, branch string) (string, error) {
-	return gitOutput(ctx, dir, fetchTimeout, "push", "-u", "origin", branch)
+	return gitOutput(ctx, dir, fetchTimeout, "push", "-u", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 }
 
 // StashPush stashes tracked and untracked changes.
@@ -101,7 +101,7 @@ func CloneRepo(ctx context.Context, url, dest, askpass, token string) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "git", "clone", "--quiet", url, dest)
+	cmd := exec.CommandContext(cctx, "git", "clone", "--quiet", "--", url, dest)
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	if token == "" {
 		env = append(env, "GIT_ASKPASS=true")

@@ -20,8 +20,11 @@ import {
   IconSync,
   IconTool,
   IconUpdates,
+  IconCopy,
+  IconCheck,
 } from './icons'
-import { Button, Card, Pill, SectionHead, Spinner, cx } from './ui'
+import { Button, Card, Pill, SectionHead, Spinner, cx, relativeTime } from './ui'
+import { safeUrl } from './lib'
 import DashboardView, { ActivityRow } from './DashboardView'
 import { AttentionList, attentionRepos, type PullOutcome } from './AttentionList'
 import ReposView from './ReposView'
@@ -29,15 +32,17 @@ import RepoDrawer from './RepoDrawer'
 import SettingsView from './SettingsView'
 import AuthModal from './AuthModal'
 
-type Notice = { tone: 'ok' | 'error'; text: string } | null
 type DrawerState = { repoId: string; tab: DrawerTab; autoRun?: boolean } | null
 
 const THEME_KEY = 'gitdrift-theme'
+const UPDATE_CMD = 'curl -fsSL https://raw.githubusercontent.com/ibfavas/gitdrift/main/install.sh | bash'
 
 export default function App() {
   const [state, setState] = useState<StatePayload | null>(null)
   const [loadError, setLoadError] = useState('')
-  const [notice, setNotice] = useState<Notice>(null)
+  const [errorBanner, setErrorBanner] = useState('')
+  const [toast, setToast] = useState<string | null>(null)
+  const [copiedUpdate, setCopiedUpdate] = useState(false)
   const [busy, setBusy] = useState('')
   const [view, setView] = useState<View>('dashboard')
   const [repoTab, setRepoTab] = useState<RepoTab>('all')
@@ -53,6 +58,19 @@ export default function App() {
   })
   const busyRef = useRef(false)
   const loadingRef = useRef(false)
+  const toastTimer = useRef<number | null>(null)
+
+  const showToast = useCallback((text: string) => {
+    setToast(text)
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 3500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
+    }
+  }, [])
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
@@ -96,25 +114,31 @@ export default function App() {
     return () => window.clearInterval(t)
   }, [anyJob, load])
 
-  const notify = useCallback((tone: 'ok' | 'error', text: string) => setNotice({ tone, text }), [])
+  const notify = useCallback(
+    (tone: 'ok' | 'error', text: string) => {
+      if (tone === 'error') setErrorBanner(text)
+      else showToast(text)
+    },
+    [showToast],
+  )
 
   const run = useCallback(
     async (label: string, fn: () => Promise<unknown>, done?: string) => {
       busyRef.current = true
       setBusy(label)
-      setNotice(null)
+      setErrorBanner('')
       try {
         await fn()
-        if (done) setNotice({ tone: 'ok', text: done })
+        if (done) showToast(done)
       } catch (e) {
-        setNotice({ tone: 'error', text: e instanceof Error ? e.message : `${label} failed` })
+        setErrorBanner(e instanceof Error ? e.message : `${label} failed`)
       } finally {
         busyRef.current = false
         setBusy('')
         await load()
       }
     },
-    [load],
+    [load, showToast],
   )
 
   const fetchAll = () => void run('Fetching all', api.fetch, 'Fetched every local repository')
@@ -126,17 +150,19 @@ export default function App() {
   const pullAllClean = async () => {
     busyRef.current = true
     setBusy('Pulling clean')
-    setNotice(null)
+    setErrorBanner('')
     try {
       const s = await api.pullAll()
       const skipped = s.skipped_dirty.length + s.skipped_diverged.length + s.skipped_no_upstream.length
       let text = `${s.pulled.length} pulled, ${s.up_to_date.length} up to date, ${skipped} skipped`
       if (s.failed.length > 0) {
         text += `, ${s.failed.length} failed (${s.failed.map((f) => f.name).join(', ')})`
+        setErrorBanner(`Pull clean: ${text}`)
+      } else {
+        showToast(`Pull clean: ${text}`)
       }
-      setNotice({ tone: s.failed.length > 0 ? 'error' : 'ok', text: `Pull clean: ${text}` })
     } catch (e) {
-      setNotice({ tone: 'error', text: e instanceof Error ? e.message : 'Pull clean failed' })
+      setErrorBanner(e instanceof Error ? e.message : 'Pull clean failed')
     } finally {
       busyRef.current = false
       setBusy('')
@@ -243,13 +269,13 @@ export default function App() {
     updates: 'Updates available',
   }
   const repoSubtitle: Record<RepoTab, string> = {
-    all: 'Every synced GitHub repository and local git clone',
-    yours: 'Repositories owned by your connected GitHub account',
-    forks: 'Your forks, including clones with an upstream remote',
-    tools: 'Third-party repositories cloned locally',
-    local: 'Clones with no matching GitHub repository',
-    github: 'Repositories on GitHub that are not cloned yet',
-    updates: 'Clones behind upstream or with a newer release tag',
+    all: 'All synced and local repositories',
+    yours: 'Owned by you',
+    forks: 'Your forks',
+    tools: 'Cloned third-party repos',
+    local: 'Local clones without a GitHub match',
+    github: 'Not cloned yet',
+    updates: 'Behind upstream or newer release',
   }
 
   const title =
@@ -265,13 +291,13 @@ export default function App() {
 
   const subtitle =
     view === 'dashboard'
-      ? `${plural(counts.all, 'repository', 'repositories')} tracked, ${plural(repos.filter((r) => r.cloned).length, 'local clone')}${counts.attention > 0 ? `, ${counts.attention} need attention` : ', all clear'}`
+      ? `${plural(counts.all, 'repo')} · ${plural(repos.filter((r) => r.cloned).length, 'local')}${counts.attention > 0 ? ` · ${counts.attention} need attention` : ''}`
       : view === 'attention'
-        ? `${plural(counts.attention, 'repository', 'repositories')} with dirty trees, upstream drift, failing CI, new releases, or a clone waiting`
+        ? plural(counts.attention, 'repo') + ' flagged'
         : view === 'activity'
-          ? 'Fetches, pulls, pushes, rebuilds, and clones recorded by gitdrift'
+          ? 'Last 200 actions'
           : view === 'settings'
-            ? 'Scan directories, polling, and GitHub connection'
+            ? 'Paths, polling, GitHub'
             : repoSubtitle[repoTab]
 
   const syncing = busy === 'Syncing GitHub' || !!jobs?.syncing
@@ -352,7 +378,7 @@ export default function App() {
                     onClick={item.onClick}
                     aria-current={item.active ? 'page' : undefined}
                     className={cx(
-                      'flex h-8 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-[12.5px] transition-colors',
+                      'flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-[13.5px] transition-colors duration-150 ease-out',
                       item.active ? 'bg-raised font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                     )}
                   >
@@ -379,6 +405,22 @@ export default function App() {
       </nav>
 
       <div className="border-t border-line px-3 py-3">
+        {state?.update?.update_available && (
+          <UpdateCard
+            latest={state.update.latest_version}
+            releaseUrl={state.update.release_url}
+            copied={copiedUpdate}
+            onCopy={async () => {
+              try {
+                await navigator.clipboard.writeText(UPDATE_CMD)
+                setCopiedUpdate(true)
+                window.setTimeout(() => setCopiedUpdate(false), 1500)
+              } catch {
+                /* clipboard unavailable */
+              }
+            }}
+          />
+        )}
         {auth?.authenticated ? (
           <button
             type="button"
@@ -387,7 +429,7 @@ export default function App() {
             title={auth.source === 'pat' ? 'Connected with GITHUB_TOKEN' : 'Connected with GitHub OAuth'}
           >
             {auth.avatar_url ? (
-              <img src={auth.avatar_url} alt="" className="size-7 rounded-full border border-line-strong" />
+              <img src={safeUrl(auth.avatar_url)} alt="" className="size-7 rounded-full border border-line-strong" />
             ) : (
               <span className="flex size-7 items-center justify-center rounded-full border border-line-strong bg-raised font-mono text-[11px]">
                 {(auth.login || 'gh').slice(0, 2)}
@@ -417,8 +459,8 @@ export default function App() {
             {theme === 'dark' ? <IconSun width={12} height={12} /> : <IconMoon width={12} height={12} />}
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
-          <span className="shrink-0 whitespace-nowrap rounded-[5px] border border-line px-1.5 py-0.5 font-mono text-[10px] text-faint">
-            gitdrift v0.1.0
+          <span className="shrink-0 whitespace-nowrap rounded-[5px] border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-faint">
+            gitdrift v{state?.update?.current_version || '0.1.1'}
           </span>
         </div>
       </div>
@@ -449,11 +491,19 @@ export default function App() {
                 <IconMenu />
               </button>
               <div className="min-w-0">
-                <h1 className="truncate text-[16px] font-semibold tracking-[-0.02em]">{title}</h1>
-                <p className="hidden truncate text-[11.5px] text-muted sm:block">{subtitle}</p>
+                <h1 className="truncate text-[17px] font-semibold tracking-[-0.02em]">{title}</h1>
+                <p className="hidden truncate text-[12px] text-muted sm:block">{subtitle}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {jobs?.last_sync ? (
+                <span
+                  className="mr-1 hidden text-[11.5px] text-faint md:inline"
+                  title={new Date(jobs.last_sync * 1000).toLocaleString()}
+                >
+                  Synced {relativeTime(jobs.last_sync)}
+                </span>
+              ) : null}
               <Button size="sm" disabled={!!busy} onClick={() => void pullAllClean()} title="Fast-forward every clean repo that is behind">
                 {pullingClean ? <Spinner /> : <IconPull />}
                 {pullingClean ? 'Pulling' : 'Pull clean'}
@@ -475,18 +525,13 @@ export default function App() {
             </div>
           </div>
 
-          {(notice || loadError) && (
-            <div
-              className={cx(
-                'flex items-start justify-between gap-3 border-t px-4 py-2 text-[12px] lg:px-6',
-                notice?.tone === 'error' || loadError ? 'border-bad/20 bg-bad-soft text-bad' : 'border-ok/20 bg-ok-soft text-ok',
-              )}
-            >
-              <span className="min-w-0 flex-1 break-words">{loadError || notice?.text}</span>
+          {(errorBanner || loadError) && (
+            <div className="flex items-start justify-between gap-3 border-t border-bad/20 bg-bad-soft px-4 py-2 text-[12.5px] text-bad lg:px-6">
+              <span className="min-w-0 flex-1 break-words">{loadError || errorBanner}</span>
               <button
                 type="button"
                 onClick={() => {
-                  setNotice(null)
+                  setErrorBanner('')
                   setLoadError('')
                 }}
                 className="shrink-0 text-[11.5px] underline underline-offset-2 opacity-80 hover:opacity-100"
@@ -599,6 +644,72 @@ export default function App() {
       )}
 
       {showAuth && <AuthModal auth={auth} onClose={() => setShowAuth(false)} onChanged={() => void load()} />}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="gd-toast-in fixed bottom-4 right-4 z-[60] flex max-w-[360px] items-start gap-2 rounded-[8px] border border-line-strong bg-panel px-3.5 py-2.5 text-[12.5px] text-ink shadow-lg shadow-black/15"
+        >
+          <Pill tone="ok">done</Pill>
+          <span className="min-w-0 flex-1 break-words">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="shrink-0 text-muted hover:text-ink"
+          >
+            <IconClose width={12} height={12} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function UpdateCard({
+  latest,
+  releaseUrl,
+  copied,
+  onCopy,
+}: {
+  latest: string
+  releaseUrl: string
+  copied: boolean
+  onCopy: () => void
+}) {
+  const href = safeUrl(releaseUrl)
+  return (
+    <div className="mb-2 rounded-[8px] border border-accent/25 bg-accent-soft p-2">
+      {href ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block truncate text-[12px] font-semibold text-accent hover:underline"
+        >
+          Update available: {latest}
+        </a>
+      ) : (
+        <span className="block truncate text-[12px] font-semibold text-accent">Update available: {latest}</span>
+      )}
+      <div className="mt-1.5 flex items-center gap-1">
+        <code
+          className="min-w-0 flex-1 truncate rounded-[4px] border border-accent/20 bg-panel px-1.5 py-1 font-mono text-[10px] text-muted"
+          title={UPDATE_CMD}
+        >
+          {UPDATE_CMD}
+        </code>
+        <button
+          type="button"
+          onClick={onCopy}
+          title="Copy update command"
+          aria-label="Copy update command"
+          className="flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-accent/25 bg-panel text-accent hover:bg-hover"
+        >
+          {copied ? <IconCheck width={12} height={12} /> : <IconCopy width={12} height={12} />}
+        </button>
+      </div>
     </div>
   )
 }
@@ -617,10 +728,12 @@ function IconBranchNav() {
 
 function LogoMark() {
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="19" height="19" rx="5" fill="var(--panel)" stroke="var(--line-strong)" />
-      <path d="M6 7.2h9.5M6 11h7.2M6 14.8h5" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="16.4" cy="11" r="1.5" fill="var(--ok)" />
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="var(--primary)" />
+      <path d="M7.5 6.5v11" stroke="var(--primary-ink)" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M7.5 11.5c5.2 0 8 1.8 8.5 6" stroke="var(--primary-ink)" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="7.5" cy="5.8" r="1.9" fill="var(--primary-ink)" />
+      <circle cx="16" cy="18.4" r="1.9" fill="var(--ok)" />
     </svg>
   )
 }

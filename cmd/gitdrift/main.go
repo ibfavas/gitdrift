@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,8 +21,6 @@ import (
 	"gitdrift/internal/store"
 	"gitdrift/web"
 )
-
-const version = "0.1.0"
 
 func main() {
 	cmd := "serve"
@@ -47,7 +46,7 @@ func main() {
 			log.Fatal(err)
 		}
 	case "version":
-		fmt.Println("gitdrift", version)
+		fmt.Println("gitdrift", service.Version)
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -125,9 +124,10 @@ func serve() error {
 		}
 	}()
 
-	handler := server.LogRequests(server.New(svc, web.Dist()))
+	addrStr := listenAddr(*addr)
+	handler := server.LogRequests(server.New(svc, web.Dist(), allowedHosts(addrStr)...))
 	httpSrv := &http.Server{
-		Addr:              listenAddr(*addr),
+		Addr:              addrStr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -135,6 +135,7 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go svc.UpdateLoop(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -142,7 +143,7 @@ func serve() error {
 		_ = httpSrv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("gitdrift %s listening on http://%s (data: %s)", version, httpSrv.Addr, dir)
+	log.Printf("gitdrift %s listening on http://%s (data: %s)", service.Version, httpSrv.Addr, dir)
 	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -218,4 +219,30 @@ func displayAddr(addr string) string {
 		return "127.0.0.1:" + strings.TrimPrefix(addr, "[::]:")
 	}
 	return addr
+}
+
+// allowedHosts restricts Host headers when bound to a loopback address,
+// blocking DNS-rebinding requests. Wildcard/LAN binds allow any host unless
+// GITDRIFT_ALLOWED_HOSTS lists specific names.
+func allowedHosts(addr string) []string {
+	if env := strings.TrimSpace(os.Getenv("GITDRIFT_ALLOWED_HOSTS")); env != "" {
+		parts := strings.Split(env, ",")
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p = strings.TrimSpace(strings.ToLower(p)); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	host = strings.Trim(host, "[]")
+	ip := net.ParseIP(host)
+	if host == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return []string{"localhost", "127.0.0.1", "::1"}
+	}
+	return nil
 }

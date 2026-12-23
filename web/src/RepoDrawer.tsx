@@ -13,6 +13,7 @@ import {
   presenceTone,
   pullBlockedReason,
   relPath,
+  safeUrl,
   syncBadges,
   upstreamLabel,
 } from './lib'
@@ -235,14 +236,17 @@ export default function RepoDrawer({
   const dirtyCount = repo.dirty
   const stashCount = branches?.stash_count ?? 0
   const synced = syncBadges(repo)
+  const htmlUrl = safeUrl(repo.html_url)
+  const releaseUrl = safeUrl(repo.latest_release_url)
+  const ciUrl = safeUrl(repo.ci_url)
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={onClose}>
+    <div className="gd-fade fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-label={`${repo.name} details`}
-        className="gd-fade flex h-full w-full max-w-[640px] flex-col border-l border-line-strong bg-panel shadow-2xl shadow-black/20"
+        className="gd-drawer-in flex h-full w-full max-w-[640px] flex-col border-l border-line-strong bg-panel shadow-2xl shadow-black/20"
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -255,7 +259,7 @@ export default function RepoDrawer({
                     ★
                   </span>
                 )}
-                <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em]">{repo.full_name || repo.name}</h2>
+                <h2 className="truncate text-[16px] font-semibold tracking-[-0.015em]">{repo.full_name || repo.name}</h2>
                 <Pill tone={presenceTone(repo)} className="font-semibold tracking-[0.02em]">
                   {presenceLabel(repo)}
                 </Pill>
@@ -263,7 +267,7 @@ export default function RepoDrawer({
                   {ownershipLabel(repo)}
                 </Pill>
               </div>
-              <div className="mt-1 truncate font-mono text-[11px] text-faint" title={repo.path}>
+              <div className="mt-1 truncate font-mono text-[12.5px] text-muted" title={repo.path}>
                 {relPath(repo.path)}
                 {repo.size_bytes > 0 ? ` · ${formatBytes(repo.size_bytes)}` : ''}
               </div>
@@ -322,13 +326,18 @@ export default function RepoDrawer({
                 {b.label}
               </Pill>
             ))}
-            <Pill tone={ci.tone}>
-              {ci.label}
-              {repo.ci_url ? ' ↗' : ''}
-            </Pill>
+            {ciUrl ? (
+              <a href={ciUrl} target="_blank" rel="noopener noreferrer" title="Open latest CI run">
+                <Pill tone={ci.tone}>
+                  {ci.label} ↗
+                </Pill>
+              </a>
+            ) : (
+              <Pill tone={ci.tone}>{ci.label}</Pill>
+            )}
             {repo.latest_release &&
-              (repo.latest_release_url ? (
-                <a href={repo.latest_release_url} target="_blank" rel="noopener noreferrer">
+              (releaseUrl ? (
+                <a href={releaseUrl} target="_blank" rel="noopener noreferrer">
                   <Pill tone={repo.update_available ? 'accent' : 'neutral'} mono>
                     latest {repo.latest_release} ↗
                   </Pill>
@@ -418,8 +427,8 @@ export default function RepoDrawer({
               <IconPin width={12} height={12} />
               {repo.pinned ? 'Unpin' : 'Pin'}
             </Button>
-            {repo.html_url && (
-              <Button size="sm" variant="ghost" onClick={() => window.open(repo.html_url, '_blank', 'noopener,noreferrer')} title="Open on GitHub">
+            {htmlUrl && (
+              <Button size="sm" variant="ghost" onClick={() => window.open(htmlUrl, '_blank', 'noopener,noreferrer')} title="Open on GitHub">
                 <IconExternal width={12} height={12} /> GitHub
               </Button>
             )}
@@ -522,7 +531,7 @@ function TabButton({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={cx(
-        'flex h-10 items-center gap-1.5 border-b-2 px-2 text-[12.5px] font-medium transition-colors',
+        'flex h-10 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium transition-colors duration-150 ease-out',
         active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink',
       )}
     >
@@ -562,7 +571,7 @@ function IncomingTab({
   return (
     <div className="space-y-4">
       {pullError && (
-        <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2.5 text-[12px] text-bad">
+        <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2.5 text-[12.5px] text-bad">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">Pull refused: {pullError.message}</span>
             <Button size="sm" onClick={onShowDiff}>
@@ -583,7 +592,7 @@ function IncomingTab({
       )}
 
       {repo.dirty > 0 && (
-        <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] text-warn">
+        <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12.5px] text-warn">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">
               Pull blocked: working tree has {repo.dirty} uncommitted {repo.dirty === 1 ? 'change' : 'changes'}.
@@ -606,7 +615,7 @@ function IncomingTab({
       )}
 
       {!incoming.has_upstream && (
-        <div className="rounded-[8px] border border-line bg-raised px-3 py-2 text-[12px] text-muted">
+        <div className="rounded-[8px] border border-line bg-raised px-3 py-2 text-[12.5px] text-muted">
           No upstream branch is tracked. Pull will try <span className="font-mono">origin/{repo.default_branch || 'main'}</span> if
           that remote branch exists.
         </div>
@@ -639,7 +648,7 @@ function IncomingTab({
       </div>
 
       {incoming.commits.length === 0 ? (
-        <p className="rounded-[8px] border border-dashed border-line-strong px-3 py-4 text-center text-[12px] text-muted">
+        <p className="rounded-[8px] border border-dashed border-line-strong px-3 py-4 text-center text-[12.5px] text-muted">
           No incoming commits. You are up to date with the tracked upstream.
         </p>
       ) : (
@@ -651,7 +660,7 @@ function IncomingTab({
               const sha = sp > 0 ? line.slice(0, sp) : line
               const msg = sp > 0 ? line.slice(sp + 1) : ''
               return (
-                <li key={i} className="flex items-baseline gap-2.5 px-3 py-2 text-[12px]">
+                <li key={i} className="flex items-baseline gap-2.5 px-3 py-2 text-[12.5px]">
                   <span className="shrink-0 font-mono text-[11px] text-accent">{sha}</span>
                   <span className="min-w-0 break-words text-ink">{msg}</span>
                 </li>
@@ -821,7 +830,7 @@ function DiffTab({
           )}
         </div>
       ) : (
-        <p className="rounded-[8px] border border-line bg-raised px-3 py-3 text-[12px] text-muted">
+        <p className="rounded-[8px] border border-line bg-raised px-3 py-3 text-[12.5px] text-muted">
           Only untracked files changed. Stage them with <span className="font-mono">git add</span> to see a diff.
         </p>
       )}
@@ -895,7 +904,7 @@ function RebuildTab({
             placeholder={suggestion || 'go build -o ~/.local/bin/tool .'}
             spellCheck={false}
             aria-label="Rebuild command"
-            className="h-8 min-w-[200px] flex-1 rounded-[6px] border border-line-strong bg-panel px-2.5 font-mono text-[12px] placeholder:text-faint focus:border-accent focus:outline-none"
+            className="h-8 min-w-[200px] flex-1 rounded-[6px] border border-line-strong bg-panel px-2.5 font-mono text-[12.5px] placeholder:text-faint focus:border-accent focus:outline-none"
           />
           <Button size="sm" disabled={!cmdDirty || saving} variant={cmdDirty ? 'primary' : 'default'} onClick={onSave}>
             {saving ? <Spinner /> : null}
@@ -957,7 +966,7 @@ function RebuildTab({
 
 function Loading({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-2 py-6 text-[12px] text-muted">
+    <div className="flex items-center gap-2 py-6 text-[12.5px] text-muted">
       <Spinner /> {label}
     </div>
   )
@@ -965,7 +974,7 @@ function Loading({ label }: { label: string }) {
 
 function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2.5 text-[12px] text-bad">
+    <div className="rounded-[8px] border border-bad/25 bg-bad-soft px-3 py-2.5 text-[12.5px] text-bad">
       <div>{message}</div>
       <button type="button" onClick={onRetry} className="mt-1 text-[11.5px] underline underline-offset-2 hover:text-ink">
         Try again

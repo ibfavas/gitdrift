@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { Activity, RepoView } from './types'
 import type { PullOutcome } from './AttentionList'
 import { AttentionList, attentionRepos } from './AttentionList'
@@ -39,7 +40,7 @@ export default function DashboardView({
   const dirty = dirtyCount(repos)
   const behind = behindCount(repos)
   const ciFail = ciFailCount(repos)
-  const attentionList = attentionRepos(repos)
+  const attentionList = useMemo(() => attentionRepos(repos), [repos])
 
   return (
     <div className="space-y-5">
@@ -123,7 +124,7 @@ export default function DashboardView({
               }
             />
             {activity.length === 0 ? (
-              <p className="py-2 text-[12px] text-faint">Fetch, pull, or rebuild a repo to see activity here.</p>
+              <p className="py-2 text-[12.5px] text-faint">No actions recorded yet.</p>
             ) : (
               <ul className="space-y-2">
                 {activity.slice(0, 6).map((a) => (
@@ -172,17 +173,17 @@ function KpiCard({
     >
       <div className="px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-muted">{label}</span>
+          <span className="text-[13px] font-medium text-muted">{label}</span>
           {tone === 'warn' && value > 0 ? (
             <IconAlert width={13} height={13} className="text-warn" />
           ) : tone === 'accent' && value > 0 ? (
             <IconUpdates width={13} height={13} className="text-accent" />
           ) : null}
         </div>
-        <div className={cx('mt-1 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em]', valueColor[tone])}>
+        <div className={cx('mt-1 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em]', valueColor[tone])}>
           {value}
         </div>
-        <div className="mt-1.5 truncate text-[11.5px] text-faint" title={sub}>
+        <div className="mt-1.5 truncate text-[12px] text-faint" title={sub}>
           {sub}
         </div>
       </div>
@@ -206,7 +207,7 @@ function HealthBars({ repos }: { repos: RepoView[] }) {
       {rows.map((row) => (
         <div key={row.label} className="grid grid-cols-[minmax(0,1fr)_34px] items-center gap-2">
           <div className="min-w-0">
-            <div className="flex items-center justify-between gap-2 text-[11.5px]">
+            <div className="flex items-center justify-between gap-2 text-[12.5px]">
               <span className="truncate text-muted">{row.label}</span>
             </div>
             <div className="mt-1 h-[5px] overflow-hidden rounded-full bg-raised">
@@ -216,7 +217,7 @@ function HealthBars({ repos }: { repos: RepoView[] }) {
               />
             </div>
           </div>
-          <span className="text-right font-mono text-[11.5px] text-ink">{row.n}</span>
+          <span className="text-right font-mono text-[12.5px] text-ink">{row.n}</span>
         </div>
       ))}
     </div>
@@ -239,8 +240,8 @@ export function ActivityRow({ item, compact }: { item: Activity; compact?: boole
       <Pill tone={item.ok ? (kindTone[item.kind] ?? 'neutral') : 'bad'}>{item.kind}</Pill>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          {item.repo && <span className="truncate text-[12px] font-medium text-ink">{item.repo}</span>}
-          <span className={cx('text-[11.5px]', item.ok ? 'text-muted' : 'text-bad')}>{item.message}</span>
+          {item.repo && <span className="truncate text-[13px] font-medium text-ink">{item.repo}</span>}
+          <span className={cx('text-[12px]', item.ok ? 'text-muted' : 'text-bad')}>{item.message}</span>
         </div>
         {!compact && (
           <span className="mt-0.5 block text-[11px] text-faint" title={clockTime(item.created_at)}>
@@ -249,7 +250,7 @@ export function ActivityRow({ item, compact }: { item: Activity; compact?: boole
         )}
       </div>
       {compact && (
-        <span className="shrink-0 text-[11px] text-faint" title={clockTime(item.created_at)}>
+        <span className="shrink-0 text-[11.5px] text-faint" title={clockTime(item.created_at)}>
           {relativeTime(item.created_at)}
         </span>
       )}

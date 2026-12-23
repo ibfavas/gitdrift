@@ -42,6 +42,8 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Tokens are encrypted, but keep the cache file private anyway.
+	_ = os.Chmod(path, 0o600)
 	return s, nil
 }
 
@@ -119,6 +121,9 @@ CREATE TABLE IF NOT EXISTS activity (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_local_repos_full_name ON local_repos(full_name);
+CREATE INDEX IF NOT EXISTS idx_local_repos_owner ON local_repos(owner);
+CREATE INDEX IF NOT EXISTS idx_github_repos_owner ON github_repos(owner);
+CREATE INDEX IF NOT EXISTS idx_activity_created_at ON activity(created_at);
 `
 	if _, err := s.db.Exec(schema); err != nil {
 		return err

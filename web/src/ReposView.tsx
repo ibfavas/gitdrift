@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { RepoView } from './types'
 import type { PullOutcome } from './AttentionList'
 import { RepoBadges } from './AttentionList'
-import { canPull, canPush, ciLabel, formatBytes, relPath, upstreamLabel } from './lib'
+import { canPull, canPush, ciLabel, formatBytes, relPath, safeUrl, upstreamLabel } from './lib'
 import { Button, IconButton, Pill, Spinner, selectClass } from './ui'
 import {
   IconBranch,
@@ -42,7 +42,6 @@ export default function ReposView({
   const [lang, setLang] = useState('')
   const [vis, setVis] = useState('')
   const [status, setStatus] = useState<StatusFilter>('')
-  const [busyId, setBusyId] = useState('')
 
   const languages = useMemo(() => {
     const s = new Set<string>()
@@ -65,25 +64,6 @@ export default function ReposView({
   }, [repos, query, lang, vis, status])
 
   const hasFilters = !!(query || lang || vis || status)
-
-  const runAction = async (r: RepoView, label: string, fn: () => Promise<PullOutcome>, okText: string) => {
-    setBusyId(r.id)
-    const res = await fn()
-    if (!res.ok) {
-      if (res.dirtyFiles.length > 0) {
-        onNotify(
-          'error',
-          `Pull refused: ${res.message} (${res.dirtyFiles.slice(0, 3).join(', ')}${res.dirtyFiles.length > 3 ? ', …' : ''})`,
-        )
-        onOpenDrawer(r, 'diff')
-      } else {
-        onNotify('error', `${label} failed: ${res.message}`)
-      }
-    } else {
-      onNotify('ok', okText)
-    }
-    setBusyId('')
-  }
 
   return (
     <div className="space-y-3">
@@ -143,7 +123,7 @@ export default function ReposView({
       </div>
 
       <div className="overflow-hidden rounded-[10px] border border-line bg-panel">
-        <div className="hidden grid-cols-[minmax(0,1.55fr)_minmax(0,1.45fr)_86px_minmax(0,0.85fr)_178px] items-center gap-3 border-b border-line bg-raised px-4 py-2 text-[11.5px] font-medium text-faint lg:grid">
+        <div className="hidden grid-cols-[minmax(0,1.55fr)_minmax(0,1.45fr)_86px_minmax(0,0.85fr)_178px] items-center gap-3 border-b border-line bg-raised px-4 py-2.5 text-[12px] font-semibold text-muted lg:grid">
           <span>Repository</span>
           <span>Badges and drift</span>
           <span>CI</span>
@@ -159,15 +139,15 @@ export default function ReposView({
         ) : (
           <ul className="divide-y divide-line">
             {filtered.map((r) => (
-              <RepoRow
+              <MemoRepoRow
                 key={r.cloned ? r.path : `gh:${r.full_name}`}
                 repo={r}
-                busy={busyId === r.id}
                 onOpenDrawer={onOpenDrawer}
-                onPull={(repo) => runAction(repo, 'Pull', () => onPull(repo), `Pulled ${repo.name}`)}
-                onPush={(repo) => runAction(repo, 'Push', () => onPush(repo), `Pushed ${repo.name}`)}
-                onClone={(repo) => runAction(repo, 'Clone', () => onClone(repo), `Cloned ${repo.name}`)}
-                onPin={(repo) => void onPin(repo)}
+                onPull={onPull}
+                onPush={onPush}
+                onClone={onClone}
+                onPin={onPin}
+                onNotify={onNotify}
               />
             ))}
           </ul>
@@ -199,28 +179,51 @@ function matchesStatus(r: RepoView, f: StatusFilter): boolean {
 
 function RepoRow({
   repo: r,
-  busy,
   onOpenDrawer,
   onPull,
   onPush,
   onClone,
   onPin,
+  onNotify,
 }: {
   repo: RepoView
-  busy: boolean
   onOpenDrawer: (repo: RepoView, tab: 'incoming' | 'diff' | 'rebuild', autoRun?: boolean) => void
-  onPull: (repo: RepoView) => void
-  onPush: (repo: RepoView) => void
-  onClone: (repo: RepoView) => void
-  onPin: (repo: RepoView) => void
+  onPull: (repo: RepoView) => Promise<PullOutcome>
+  onPush: (repo: RepoView) => Promise<PullOutcome>
+  onClone: (repo: RepoView) => Promise<PullOutcome>
+  onPin: (repo: RepoView) => Promise<void>
+  onNotify: (tone: 'ok' | 'error', text: string) => void
 }) {
+  const [busy, setBusy] = useState(false)
   const ci = ciLabel(r.ci_status, r.github_cached)
   const pullable = canPull(r)
   const pushable = canPush(r)
+  const htmlUrl = safeUrl(r.html_url)
+  const ciUrl = safeUrl(r.ci_url)
+  const releaseUrl = safeUrl(r.latest_release_url)
+
+  const runAction = async (label: string, fn: () => Promise<PullOutcome>, okText: string) => {
+    setBusy(true)
+    const res = await fn()
+    setBusy(false)
+    if (!res.ok) {
+      if (res.dirtyFiles.length > 0) {
+        onNotify(
+          'error',
+          `Pull refused: ${res.message} (${res.dirtyFiles.slice(0, 3).join(', ')}${res.dirtyFiles.length > 3 ? ', …' : ''})`,
+        )
+        onOpenDrawer(r, 'diff')
+      } else {
+        onNotify('error', `${label} failed: ${res.message}`)
+      }
+    } else {
+      onNotify('ok', okText)
+    }
+  }
 
   const openRepo = () => {
     if (r.cloned) onOpenDrawer(r, 'incoming')
-    else if (r.html_url) window.open(r.html_url, '_blank', 'noopener,noreferrer')
+    else if (htmlUrl) window.open(htmlUrl, '_blank', 'noopener,noreferrer')
   }
 
   const pathLine = r.cloned ? relPath(r.path) : r.full_name
@@ -235,7 +238,7 @@ function RepoRow({
     : ''
 
   return (
-    <li className="grid grid-cols-1 gap-2 px-4 py-3 transition-colors hover:bg-raised lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.45fr)_86px_minmax(0,0.85fr)_178px] lg:items-center lg:gap-3">
+    <li className="grid grid-cols-1 gap-2 px-4 py-3.5 transition-colors duration-150 ease-out hover:bg-raised lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.45fr)_86px_minmax(0,0.85fr)_178px] lg:items-center lg:gap-3">
       {/* Repository */}
       <div className="flex min-w-0 items-start gap-2">
         <div className="mt-0.5 text-faint">
@@ -251,7 +254,7 @@ function RepoRow({
             <button
               type="button"
               onClick={openRepo}
-              className="truncate text-left text-[12.5px] font-medium text-ink hover:text-accent"
+              className="truncate text-left text-[14px] font-semibold text-ink hover:text-accent"
               title={r.cloned ? 'Open repository details' : 'Open on GitHub'}
             >
               {r.name}
@@ -262,17 +265,15 @@ function RepoRow({
               </span>
             )}
           </div>
-          <div className="mt-0.5 truncate font-mono text-[11px] text-faint" title={r.cloned ? r.path : r.remote_url}>
+          <div className="mt-0.5 truncate font-mono text-[12.5px] text-muted" title={r.cloned ? r.path : r.remote_url}>
             {pathLine}
           </div>
-          {metaLine && (
-            <div className="truncate text-[10.5px] text-faint">{metaLine}</div>
-          )}
+          {metaLine && <div className="mt-0.5 truncate text-[12px] text-faint">{metaLine}</div>}
           <div className="mt-1 lg:hidden">
             <RepoBadges repo={r} />
           </div>
           {r.upstream_remote && (
-            <div className="mt-0.5 truncate text-[11px] text-faint">fork of {r.upstream_remote}</div>
+            <div className="mt-0.5 truncate text-[12px] text-faint">fork of {r.upstream_remote}</div>
           )}
         </div>
       </div>
@@ -290,8 +291,8 @@ function RepoRow({
       {/* CI */}
       <div className="hidden lg:block">
         {r.github_cached ? (
-          r.ci_url ? (
-            <a href={r.ci_url} target="_blank" rel="noopener noreferrer" title="Open latest CI run">
+          ciUrl ? (
+            <a href={ciUrl} target="_blank" rel="noopener noreferrer" title="Open latest CI run">
               <Pill tone={ci.tone}>{ci.label}</Pill>
             </a>
           ) : (
@@ -306,25 +307,25 @@ function RepoRow({
       <div className="hidden min-w-0 lg:block">
         {r.latest_release ? (
           <div className="flex flex-col gap-0.5">
-            {r.latest_release_url ? (
+            {releaseUrl ? (
               <a
-                href={r.latest_release_url}
+                href={releaseUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="truncate font-mono text-[11.5px] text-accent hover:underline"
+                className="truncate font-mono text-[12.5px] text-accent hover:underline"
                 title="Open release notes"
               >
                 {r.latest_release}
               </a>
             ) : (
-              <span className="truncate font-mono text-[11.5px] text-ink">{r.latest_release}</span>
+              <span className="truncate font-mono text-[12.5px] text-ink">{r.latest_release}</span>
             )}
-            {r.cloned && <span className="truncate font-mono text-[11px] text-faint">local {r.local_tag || 'none'}</span>}
+            {r.cloned && <span className="truncate font-mono text-[12px] text-faint">local {r.local_tag || 'none'}</span>}
           </div>
         ) : r.local_tag ? (
-          <span className="truncate font-mono text-[11.5px] text-muted">local {r.local_tag}</span>
+          <span className="truncate font-mono text-[12.5px] text-muted">local {r.local_tag}</span>
         ) : (
-          <span className="text-[11.5px] text-faint">No releases</span>
+          <span className="text-[12px] text-faint">No releases</span>
         )}
         {r.update_available && (
           <div className="mt-1">
@@ -340,7 +341,7 @@ function RepoRow({
             <IconButton
               title={pullable ? `Pull fast-forward from ${upstreamLabel(r)}` : r.behind > 0 ? 'Pull blocked by local changes' : 'Nothing to pull'}
               disabled={!pullable || busy}
-              onClick={() => onPull(r)}
+              onClick={() => void runAction('Pull', () => onPull(r), `Pulled ${r.name}`)}
               tone={pullable ? 'accent' : 'neutral'}
             >
               {busy ? <Spinner /> : <IconPull />}
@@ -348,7 +349,7 @@ function RepoRow({
             <IconButton
               title={pushable ? 'Push commits to upstream (never force-push)' : 'No local commits to push'}
               disabled={!pushable || busy}
-              onClick={() => onPush(r)}
+              onClick={() => void runAction('Push', () => onPush(r), `Pushed ${r.name}`)}
               tone={pushable ? 'accent' : 'neutral'}
             >
               <IconPush />
@@ -364,7 +365,7 @@ function RepoRow({
             </IconButton>
             <IconButton
               title={r.pinned ? 'Unpin from top' : 'Pin to top of dashboard'}
-              onClick={() => onPin(r)}
+              onClick={() => void onPin(r)}
               tone={r.pinned ? 'accent' : 'neutral'}
             >
               <IconPin />
@@ -375,14 +376,20 @@ function RepoRow({
           </>
         ) : (
           <>
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => onClone(r)} title="Clone into the first scan directory">
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => void runAction('Clone', () => onClone(r), `Cloned ${r.name}`)}
+              title="Clone into the first scan directory"
+            >
               {busy ? <Spinner /> : <IconRepo />} Clone
             </Button>
             <IconButton title="Copy full name" onClick={() => void navigator.clipboard?.writeText(r.full_name)}>
               <IconCopy />
             </IconButton>
-            {r.html_url && (
-              <IconButton title="Open on GitHub" onClick={() => window.open(r.html_url, '_blank', 'noopener,noreferrer')}>
+            {htmlUrl && (
+              <IconButton title="Open on GitHub" onClick={() => window.open(htmlUrl, '_blank', 'noopener,noreferrer')}>
                 <IconExternal />
               </IconButton>
             )}
@@ -392,6 +399,8 @@ function RepoRow({
     </li>
   )
 }
+
+const MemoRepoRow = memo(RepoRow)
 
 function relativeShort(unix: number): string {
   if (!unix) return 'never'

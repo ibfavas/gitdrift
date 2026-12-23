@@ -31,14 +31,14 @@ export function Button({
   size?: 'sm' | 'md'
 }) {
   const base =
-    'inline-flex items-center justify-center gap-1.5 rounded-[6px] border font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed select-none whitespace-nowrap'
+    'inline-flex items-center justify-center gap-1.5 rounded-[6px] border font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 select-none whitespace-nowrap'
   const sizes = {
-    sm: 'h-6 px-2 text-[11.5px]',
-    md: 'h-8 px-3 text-[12.5px]',
+    sm: 'h-7 px-2.5 text-[12px]',
+    md: 'h-8 px-3 text-[13px]',
   }
   const styles: Record<string, string> = {
     default: 'border-line-strong bg-panel text-ink hover:bg-hover active:bg-line',
-    primary: 'border-accent bg-accent text-on-accent hover:opacity-90 active:opacity-80',
+    primary: 'border-primary bg-primary text-primary-ink hover:bg-primary-hover active:bg-primary-hover',
     success: 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15',
     ghost: 'border-transparent bg-transparent text-muted hover:bg-hover hover:text-ink',
     danger: 'border-bad/35 bg-bad-soft text-bad hover:bg-bad/15',
@@ -121,7 +121,7 @@ export function Pill({
     <span
       title={title}
       className={cx(
-        'inline-flex h-[21px] items-center gap-1 rounded-[5px] border px-1.5 text-[11px] font-medium leading-none whitespace-nowrap',
+        'inline-flex h-[22px] items-center gap-1 rounded-[5px] border px-1.5 text-[11.5px] font-medium leading-none whitespace-nowrap',
         mono && 'font-mono',
         tones[tone],
         className,
@@ -161,7 +161,7 @@ export function SectionHead({
     <div className="mb-2.5 flex items-end justify-between gap-3">
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
-          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+          <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
           {count !== undefined && <span className="font-mono text-[11.5px] text-faint">{count}</span>}
         </div>
         {subtitle && <p className="mt-0.5 text-[11.5px] text-faint">{subtitle}</p>}

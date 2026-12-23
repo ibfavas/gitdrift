@@ -43,6 +43,7 @@ type Service struct {
 	now     func() time.Time
 
 	mu           sync.Mutex
+	updateMu     sync.Mutex
 	device       *auth.DeviceSession
 	deviceOwner  string
 	deviceCancel context.CancelFunc

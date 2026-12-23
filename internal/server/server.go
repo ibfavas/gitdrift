@@ -11,7 +11,9 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -26,14 +28,26 @@ const (
 
 // Server exposes the JSON API and embedded frontend.
 type Server struct {
-	svc    *service.Service
-	static fs.FS
-	mux    *http.ServeMux
+	svc          *service.Service
+	static       fs.FS
+	mux          *http.ServeMux
+	allowedHosts map[string]bool
 }
 
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
 // New builds the HTTP handler. static must contain index.html and assets/.
-func New(svc *service.Service, static fs.FS) *Server {
+// Optional allowedHosts restricts the Host header (DNS-rebinding protection).
+func New(svc *service.Service, static fs.FS, allowedHosts ...string) *Server {
 	s := &Server{svc: svc, static: static, mux: http.NewServeMux()}
+	if len(allowedHosts) > 0 {
+		s.allowedHosts = map[string]bool{}
+		for _, h := range allowedHosts {
+			if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+				s.allowedHosts[h] = true
+			}
+		}
+	}
 	s.routes()
 	return s
 }
@@ -42,8 +56,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	s.mux.HandleFunc("GET /api/meta", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.svc.UpdateInfo())
+	})
 	s.mux.HandleFunc("GET /api/state", s.handleState)
-	s.mux.HandleFunc("POST /api/auth/device/start", s.handleDeviceStart)
+	s.mux.HandleFunc("POST /api/auth/device/start", s.guard(s.handleDeviceStart))
 	s.mux.HandleFunc("GET /api/auth/device/status", s.handleDeviceStatus)
 	s.mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("POST /api/sync", s.handleSync)
@@ -70,7 +87,39 @@ func (s *Server) routes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	if len(s.allowedHosts) > 0 && !s.allowedHosts[requestHostname(r.Host)] {
+		writeErr(w, http.StatusForbidden, errors.New("host not allowed"))
+		return
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+func requestHostname(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
+}
+
+// sameOrigin accepts only an Origin header whose scheme is http(s), whose host
+// matches the request Host exactly, and which carries no path, query, or userinfo.
+func sameOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, host)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -105,11 +154,13 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			if origin := r.Header.Get("Origin"); origin != "" {
-				host := r.Host
-				if !strings.HasSuffix(origin, "://"+host) {
+				if !sameOrigin(origin, r.Host) {
 					writeErr(w, http.StatusForbidden, errors.New("cross-origin request rejected"))
 					return
 				}
+			} else if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+				writeErr(w, http.StatusForbidden, errors.New("cross-site request rejected"))
+				return
 			}
 		}
 		next(w, r)
@@ -122,6 +173,7 @@ type StatePayload struct {
 	Jobs         service.JobStatus  `json:"jobs"`
 	ScanDirs     []string           `json:"scan_dirs"`
 	PollInterval int                `json:"poll_interval"`
+	Update       service.UpdateInfo `json:"update"`
 	Repos        []service.RepoView `json:"repos"`
 	Activity     []store.Activity   `json:"activity"`
 }
@@ -140,6 +192,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Jobs:         s.svc.JobStatus(),
 		ScanDirs:     s.svc.ScanDirs(),
 		PollInterval: s.svc.PollInterval(),
+		Update:       s.svc.UpdateInfo(),
 		Repos:        repos,
 		Activity:     s.svc.Activity(r.Context()),
 	})

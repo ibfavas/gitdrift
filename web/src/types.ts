@@ -67,11 +67,20 @@ export type Activity = {
   created_at: number
 }
 
+export type UpdateInfo = {
+  current_version: string
+  latest_version: string
+  update_available: boolean
+  release_url: string
+  checked_at: number
+}
+
 export type StatePayload = {
   auth: AuthStatus
   jobs: JobStatus
   scan_dirs: string[]
   poll_interval: number
+  update: UpdateInfo
   repos: RepoView[]
   activity: Activity[]
 }

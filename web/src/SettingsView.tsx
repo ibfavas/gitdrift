@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from './api'
 import type { AuthStatus } from './types'
 import { Button, Card, Field, Pill, SectionHead, inputClass, selectClass } from './ui'
+import { safeUrl } from './lib'
 
 export default function SettingsView({
   scanDirs,
@@ -147,7 +148,7 @@ export default function SettingsView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               {auth.avatar_url ? (
-                <img src={auth.avatar_url} alt="" className="size-9 rounded-full border border-line-strong" />
+                <img src={safeUrl(auth.avatar_url)} alt="" className="size-9 rounded-full border border-line-strong" />
               ) : (
                 <span className="flex size-9 items-center justify-center rounded-full border border-line-strong bg-raised font-mono text-[12px]">
                   {(auth.login || 'gh').slice(0, 2)}

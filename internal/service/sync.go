@@ -7,7 +7,6 @@ import (
 	"log"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"gitdrift/internal/github"
 )
@@ -165,31 +164,5 @@ func (s *Service) end(job string) {
 		s.syncing = false
 	case "fetching":
 		s.fetching = false
-	}
-}
-
-// waitJob blocks briefly until a job flag clears (used by HTTP handlers that
-// want to return after a short bounded run).
-func (s *Service) waitJob(ctx context.Context, job string) {
-	for {
-		s.mu.Lock()
-		var active bool
-		switch job {
-		case "scanning":
-			active = s.scanning
-		case "syncing":
-			active = s.syncing
-		case "fetching":
-			active = s.fetching
-		}
-		s.mu.Unlock()
-		if !active {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(100 * time.Millisecond):
-		}
 	}
 }

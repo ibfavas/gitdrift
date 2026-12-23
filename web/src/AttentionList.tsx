@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { RepoView } from './types'
 import {
   canPull,
@@ -10,6 +10,7 @@ import {
   presenceLabel,
   presenceTone,
   relPath,
+  safeUrl,
   syncBadges,
   upstreamLabel,
 } from './lib'
@@ -96,7 +97,7 @@ export function AttentionList({
   )
 }
 
-function AttentionRow({
+function AttentionRowInner({
   repo: r,
   onOpenDrawer,
   onPull,
@@ -142,18 +143,24 @@ function AttentionRow({
             )}
             <button
               type="button"
-              onClick={() => (r.cloned ? onOpenDrawer(r, 'diff') : r.html_url && window.open(r.html_url, '_blank', 'noopener,noreferrer'))}
-              className="max-w-full truncate text-left text-[12.5px] font-medium text-ink hover:text-accent"
+              onClick={() => {
+                if (r.cloned) onOpenDrawer(r, 'diff')
+                else {
+                  const html = safeUrl(r.html_url)
+                  if (html) window.open(html, '_blank', 'noopener,noreferrer')
+                }
+              }}
+              className="max-w-full truncate text-left text-[14px] font-semibold text-ink transition-colors duration-150 hover:text-accent"
             >
               {r.ownership !== 'clone' ? r.name : r.full_name || r.name}
             </button>
           </div>
           {r.cloned && (
             <>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-faint" title={r.path}>
+              <div className="mt-0.5 truncate font-mono text-[12.5px] text-muted" title={r.path}>
                 {relPath(r.path)}
               </div>
-              <div className="truncate text-[10.5px] text-faint">{meta}</div>
+              <div className="mt-0.5 truncate text-[12px] text-faint">{meta}</div>
             </>
           )}
           <div className="mt-1.5">
@@ -224,7 +231,8 @@ function AttentionRow({
             <Button
               size="sm"
               onClick={() => {
-                if (r.ci_url) window.open(r.ci_url, '_blank', 'noopener,noreferrer')
+                const ci = safeUrl(r.ci_url)
+                if (ci) window.open(ci, '_blank', 'noopener,noreferrer')
                 else onOpenDrawer(r, 'rebuild')
               }}
               title={r.ci_url ? 'Open latest CI run' : 'Open rebuild logs'}
@@ -273,6 +281,8 @@ function AttentionRow({
     </li>
   )
 }
+
+const AttentionRow = memo(AttentionRowInner)
 
 function relativeShort(unix: number): string {
   if (!unix) return 'never'

@@ -197,7 +197,7 @@ func RunShellResult(ctx context.Context, dir, command string) RunResult {
 	}
 	cmd := exec.CommandContext(cctx, sh, flag, command)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = sanitizedEnv()
 	out, err := cmd.CombinedOutput()
 	s := string(out)
 	if len(s) > 64*1024 {
@@ -219,8 +219,28 @@ func RunShellResult(ctx context.Context, dir, command string) RunResult {
 	return res
 }
 
-// RunShell keeps the earlier two-value shape for callers that only need output.
-func RunShell(ctx context.Context, dir, command string) (string, error) {
-	res := RunShellResult(ctx, dir, command)
-	return res.Output, res.Err
+// sanitizedEnv returns the process environment without server-side secrets so
+// a saved rebuild command cannot dump tokens that gitdrift holds.
+func sanitizedEnv() []string {
+	blocked := map[string]bool{
+		"GITHUB_TOKEN":       true,
+		"GH_TOKEN":           true,
+		"GITDRIFT_GIT_TOKEN": true,
+		"GITDRIFT_SECRET":    true,
+		"GITHUB_CLIENT_ID":   true,
+		"GITDRIFT_ASKPASS":   true,
+	}
+	env := os.Environ()
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		key := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			key = kv[:i]
+		}
+		if blocked[key] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "GIT_TERMINAL_PROMPT=0")
 }

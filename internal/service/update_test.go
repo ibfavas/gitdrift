@@ -33,15 +33,15 @@ func TestUpdateInfoFromCache(t *testing.T) {
 	if info := svc.UpdateInfo(); info.CurrentVersion != Version || info.UpdateAvailable {
 		t.Fatalf("unexpected initial update info: %+v", info)
 	}
-	_ = st.SetSetting(updateLatestKey, "v0.1.2")
-	_ = st.SetSetting(updateURLKey, "https://github.com/ibfavas/gitdrift/releases/tag/v0.1.2")
+	_ = st.SetSetting(updateLatestKey, "v9.9.9")
+	_ = st.SetSetting(updateURLKey, "https://github.com/ibfavas/gitdrift/releases/tag/v9.9.9")
 	_ = st.SetSetting(updateCheckedKey, fmt.Sprint(svc.now().Unix()))
 	info := svc.UpdateInfo()
-	if !info.UpdateAvailable || info.LatestVersion != "v0.1.2" || info.ReleaseURL == "" || info.CheckedAt == 0 {
+	if !info.UpdateAvailable || info.LatestVersion != "v9.9.9" || info.ReleaseURL == "" || info.CheckedAt == 0 {
 		t.Errorf("expected update available, got %+v", info)
 	}
 	// Same or older cached version must not advertise an update.
-	_ = st.SetSetting(updateLatestKey, "v0.1.1")
+	_ = st.SetSetting(updateLatestKey, Version)
 	if svc.UpdateInfo().UpdateAvailable {
 		t.Error("equal version should not mark update available")
 	}

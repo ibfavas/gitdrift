@@ -111,11 +111,11 @@ export function Pill({
   className?: string
 }) {
   const tones: Record<PillTone, string> = {
-    neutral: 'border-line-strong bg-raised text-muted',
-    ok: 'border-ok/25 bg-ok-soft text-ok',
-    warn: 'border-warn/25 bg-warn-soft text-warn',
-    bad: 'border-bad/25 bg-bad-soft text-bad',
-    accent: 'border-accent/25 bg-accent-soft text-accent',
+    neutral: 'border-transparent bg-pill-neutral-soft text-pill-neutral-ink',
+    ok: 'border-transparent bg-ok-soft text-ok',
+    warn: 'border-transparent bg-warn-soft text-warn',
+    bad: 'border-transparent bg-bad-soft text-bad',
+    accent: 'border-transparent bg-accent-soft text-accent',
   }
   return (
     <span

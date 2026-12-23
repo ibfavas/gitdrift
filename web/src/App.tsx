@@ -229,6 +229,20 @@ export default function App() {
     [repos],
   )
 
+  useEffect(() => {
+    let title = 'GitDrift | Dashboard'
+    if (view === 'attention') {
+      title = `GitDrift | Needs Attention${counts.attention > 0 ? ` (${counts.attention})` : ''}`
+    } else if (view === 'activity') {
+      title = 'GitDrift | Activity'
+    } else if (view === 'repos') {
+      title = 'GitDrift | Repositories'
+    } else if (view === 'settings') {
+      title = 'GitDrift | Settings'
+    }
+    document.title = title
+  }, [view, counts.attention])
+
   const drawerRepo = useMemo(
     () => (drawer ? (repos.find((r) => r.id === drawer.repoId) ?? null) : null),
     [drawer, repos],
@@ -353,8 +367,10 @@ export default function App() {
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center justify-between border-b border-line px-4">
         <button type="button" onClick={() => go('dashboard')} className="flex items-center gap-2.5 text-left">
-          <LogoMark />
-          <span className="text-[14px] font-semibold tracking-[-0.02em]">gitdrift</span>
+          <span className="brand-logo-tile flex size-8 shrink-0 items-center justify-center rounded-[7px]">
+            <img src="/gitdrift.svg" alt="" width={26} height={26} className="size-[26px]" />
+          </span>
+          <span className="text-[15.5px] font-semibold tracking-[-0.02em]">GitDrift</span>
         </button>
         <button
           type="button"
@@ -379,7 +395,7 @@ export default function App() {
                     aria-current={item.active ? 'page' : undefined}
                     className={cx(
                       'flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-[13.5px] transition-colors duration-150 ease-out',
-                      item.active ? 'bg-raised font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
+                      item.active ? 'bg-accent-soft font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                     )}
                   >
                     <span className={cx('shrink-0', item.active ? 'text-accent' : 'text-faint')}>{item.icon}</span>
@@ -460,7 +476,7 @@ export default function App() {
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
           <span className="shrink-0 whitespace-nowrap rounded-[5px] border border-line px-1.5 py-0.5 font-mono text-[10.5px] text-faint">
-            gitdrift v{state?.update?.current_version || '0.1.1'}
+            gitdrift v{state?.update?.current_version || '0.1.2'}
           </span>
         </div>
       </div>
@@ -726,14 +742,3 @@ function IconBranchNav() {
   )
 }
 
-function LogoMark() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="var(--primary)" />
-      <path d="M7.5 6.5v11" stroke="var(--primary-ink)" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M7.5 11.5c5.2 0 8 1.8 8.5 6" stroke="var(--primary-ink)" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="7.5" cy="5.8" r="1.9" fill="var(--primary-ink)" />
-      <circle cx="16" cy="18.4" r="1.9" fill="var(--ok)" />
-    </svg>
-  )
-}

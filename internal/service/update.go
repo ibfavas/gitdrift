@@ -10,7 +10,7 @@ import (
 )
 
 // Version is the running gitdrift release.
-const Version = "0.1.1"
+const Version = "0.1.2"
 
 const (
 	updateRepo       = "ibfavas/gitdrift"

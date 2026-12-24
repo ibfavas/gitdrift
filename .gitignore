@@ -4,3 +4,4 @@ web/node_modules
 *.db-shm
 *.db-wal
 secret.key
+/IDEA.md
